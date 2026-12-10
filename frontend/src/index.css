@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "@fontsource-variable/manrope";
+@import "@fontsource-variable/inter";
+
+:root {
+  /* Brand Colours */
+  --color-primary: #F62440;
+  --color-background: #FFFAF3;
+  --color-text-primary: #171717;
+  --color-text-secondary: #686868;
+  --color-card: #FFFFFF;
+  --color-border: #EAE4DC;
+  --color-muted: #F3EEE7;
+
+  /* Typography */
+  --font-heading: "Manrope Variable", sans-serif;
+  --font-body: "Inter Variable", sans-serif;
+
+  font-family: var(--font-body);
+  color: var(--color-text-primary);
+  background: var(--color-background);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-family: var(--font-body);
+}
+
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    color: var(--color-text-primary);
+  }
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}

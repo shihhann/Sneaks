@@ -1,0 +1,17 @@
+[Unit]
+Description=Sneaks Django Gunicorn Application Server
+After=network.target postgresql.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/sneaks/backend
+EnvironmentFile=/etc/sneaks/backend.env
+ExecStart=/var/www/sneaks/backend/.venv/bin/gunicorn config.wsgi:application -c /var/www/sneaks/deploy/gunicorn.conf.py
+Restart=always
+RestartSec=5
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
