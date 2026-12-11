@@ -244,15 +244,29 @@ def exchange_google_authorization_code(code):
         with urlopen(request, timeout=10) as response:
             token_data = json.loads(response.read().decode("utf-8"))
 
+    
     except HTTPError as error:
+        try:
+            google_response = json.loads(error.read().decode("utf-8"))
+            google_error = google_response.get("error", "unknown")
+            google_description = google_response.get(
+                "error_description", "No description"
+            )
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            google_error = "unreadable_response"
+            google_description = "Google returned an unreadable error response."
+
         logger.warning(
-            "Google authorization code exchange failed with HTTP status %s.",
+            "Google token exchange failed: HTTP %s, error=%s, description=%s",
             error.code,
+            google_error,
+            google_description,
         )
 
         raise ValidationError(
             "Google authorization code exchange failed."
         ) from error
+
 
     except (URLError, TimeoutError) as error:
         raise ValidationError(
