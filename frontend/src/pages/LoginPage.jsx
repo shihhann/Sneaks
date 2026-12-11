@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { useGoogleLogin } from "@react-oauth/google";
@@ -23,9 +22,15 @@ function LoginPage() {
 
   const requestedPath = location.state?.from;
 
-  const redirectTo = requestedPath?.pathname
-    ? `${requestedPath.pathname}${requestedPath.search || ""}${requestedPath.hash || ""}`
-    : "/";
+  const redirectTo = (currentUser) => {
+    if (currentUser?.role === "admin") {
+      return "/admin/dashboard";
+    }
+
+    return requestedPath?.pathname
+      ? `${requestedPath.pathname}${requestedPath.search || ""}${requestedPath.hash || ""}`
+      : "/";
+  };
 
   const getErrorMessage = (error) => {
     const data = error.response?.data;
@@ -81,10 +86,12 @@ function LoginPage() {
       const currentUser = await checkAuth();
 
       if (!currentUser) {
-        throw new Error("Login succeeded, but user authentication could not be verified. Please try again.");
+        throw new Error(
+          "Login succeeded, but user authentication could not be verified. Please try again.",
+        );
       }
 
-      navigate(redirectTo, { replace: true });
+      navigate(redirectTo(currentUser), { replace: true });
     } catch (error) {
       setLoginError(getErrorMessage(error));
     } finally {
@@ -107,10 +114,12 @@ function LoginPage() {
         const currentUser = await checkAuth();
 
         if (!currentUser) {
-          throw new Error("Google login succeeded, but user authentication could not be verified. Please try again.");
+          throw new Error(
+            "Google login succeeded, but user authentication could not be verified. Please try again.",
+          );
         }
 
-        navigate(redirectTo, { replace: true });
+        navigate(redirectTo(currentUser), { replace: true });
       } catch (error) {
         setLoginError(getErrorMessage(error));
       } finally {
@@ -144,7 +153,6 @@ function LoginPage() {
 
       <main className="flex min-h-[calc(100vh-64px)] justify-center bg-[var(--color-background)] px-4 pt-20 pb-10">
         <section className="flex min-h-[680px] w-full max-w-[600px] flex-col rounded-[24px] border border-[var(--color-border)] bg-white px-6 py-10 sm:px-[59px] sm:py-[52px]">
-
           {/* Heading */}
           <div className="mb-[43px] text-center">
             <h1 className="font-heading text-[32px] leading-[1.3] font-bold text-[var(--color-text-primary)]">
@@ -158,7 +166,6 @@ function LoginPage() {
 
           {/* Login Form */}
           <form onSubmit={handleSubmit} noValidate className="w-full">
-
             {/* Username */}
             <div className="mb-[21px]">
               <label
