@@ -7,6 +7,12 @@ from .models import Wallet, WalletTransaction
 class WalletAdmin(admin.ModelAdmin):
     list_display = ("id", "user", "balance", "updated_at")
     search_fields = ("user__username", "user__email")
+    readonly_fields = ("balance", "created_at", "updated_at")
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None:
+            return ("id", "user", "balance", "created_at", "updated_at")
+        return self.readonly_fields
 
 
 @admin.register(WalletTransaction)

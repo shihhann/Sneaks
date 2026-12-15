@@ -596,11 +596,24 @@ class AdminUserListView(generics.ListAPIView):
         "last_name",
     ]
     def get_queryset(self):
-        return User.objects.filter(
+        queryset = User.objects.filter(
             role=User.Role.CUSTOMER,
             is_staff=False,
             is_superuser=False,
-        ).order_by("-date_joined", "-id")
+        )
+
+        status_filter = self.request.query_params.get("status", "").strip().lower()
+        if status_filter and status_filter != "all":
+            if status_filter == "active":
+                queryset = queryset.filter(is_active=True)
+            elif status_filter == "blocked":
+                queryset = queryset.filter(is_active=False)
+            else:
+                raise serializers.ValidationError(
+                    {"status": "Invalid status filter. Use 'active', 'blocked', or 'all'."}
+                )
+
+        return queryset.order_by("-date_joined", "-id")
 
 
 # Admin User Management - Customer Details

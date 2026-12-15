@@ -72,11 +72,11 @@ class CartAddWishlistCleanupTests(TestCase):
         )
 
         self.wishlist = Wishlist.objects.create(user=self.user)
-        WishlistItem.objects.create(wishlist=self.wishlist, product=self.product1)
-        WishlistItem.objects.create(wishlist=self.wishlist, product=self.product2)
+        WishlistItem.objects.create(wishlist=self.wishlist, product_variant=self.variant1)
+        WishlistItem.objects.create(wishlist=self.wishlist, product_variant=self.variant2)
 
         self.other_wishlist = Wishlist.objects.create(user=self.other_user)
-        WishlistItem.objects.create(wishlist=self.other_wishlist, product=self.product1)
+        WishlistItem.objects.create(wishlist=self.other_wishlist, product_variant=self.variant1)
 
         self.client.force_authenticate(user=self.user)
 
@@ -88,14 +88,14 @@ class CartAddWishlistCleanupTests(TestCase):
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertFalse(
-            WishlistItem.objects.filter(wishlist=self.wishlist, product=self.product1).exists()
+            WishlistItem.objects.filter(wishlist=self.wishlist, product_variant=self.variant1).exists()
         )
         # Other product & other user's wishlist untouched
         self.assertTrue(
-            WishlistItem.objects.filter(wishlist=self.wishlist, product=self.product2).exists()
+            WishlistItem.objects.filter(wishlist=self.wishlist, product_variant=self.variant2).exists()
         )
         self.assertTrue(
-            WishlistItem.objects.filter(wishlist=self.other_wishlist, product=self.product1).exists()
+            WishlistItem.objects.filter(wishlist=self.other_wishlist, product_variant=self.variant1).exists()
         )
 
     def test_failed_cart_validation_preserves_wishlist_item(self):
@@ -106,11 +106,11 @@ class CartAddWishlistCleanupTests(TestCase):
         )
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(
-            WishlistItem.objects.filter(wishlist=self.wishlist, product=self.product1).exists()
+            WishlistItem.objects.filter(wishlist=self.wishlist, product_variant=self.variant1).exists()
         )
 
     def test_add_non_wishlisted_and_repeat_update_cart_item_succeeds(self):
-        WishlistItem.objects.filter(wishlist=self.wishlist, product=self.product1).delete()
+        WishlistItem.objects.filter(wishlist=self.wishlist, product_variant=self.variant1).delete()
         res1 = self.client.post(
             "/api/cart/items/",
             {"variant_id": self.variant1.id, "quantity": 1},
@@ -119,7 +119,7 @@ class CartAddWishlistCleanupTests(TestCase):
         self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
 
         # Re-add to wishlist, then update existing cart item via POST
-        WishlistItem.objects.create(wishlist=self.wishlist, product=self.product1)
+        WishlistItem.objects.create(wishlist=self.wishlist, product_variant=self.variant1)
         res2 = self.client.post(
             "/api/cart/items/",
             {"variant_id": self.variant1.id, "quantity": 1},
@@ -131,7 +131,7 @@ class CartAddWishlistCleanupTests(TestCase):
             2,
         )
         self.assertFalse(
-            WishlistItem.objects.filter(wishlist=self.wishlist, product=self.product1).exists()
+            WishlistItem.objects.filter(wishlist=self.wishlist, product_variant=self.variant1).exists()
         )
 
 
@@ -194,3 +194,26 @@ class CartMaxQuantityLimitTests(TestCase):
             format="json",
         )
         self.assertEqual(res_patch_over.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_cart_summary_excludes_unavailable_items_and_deleted_category_message(self):
+        res_add = self.client.post(
+            "/api/cart/items/",
+            {"variant_id": self.variant.id, "quantity": 2},
+            format="json",
+        )
+        self.assertEqual(res_add.status_code, status.HTTP_201_CREATED)
+
+        # Soft-delete the category after item is already in cart
+        self.category.is_deleted = True
+        self.category.save(update_fields=["is_deleted"])
+
+        res_cart = self.client.get("/api/cart/")
+        self.assertEqual(res_cart.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_cart.data["summary"]["total_items"], 2)
+        self.assertEqual(res_cart.data["summary"]["unavailable_items"], 1)
+        self.assertEqual(Decimal(res_cart.data["summary"]["subtotal"]), Decimal("0.00"))
+        self.assertFalse(res_cart.data["items"][0]["is_available"])
+        self.assertEqual(
+            res_cart.data["items"][0]["availability_message"],
+            "This product is currently unavailable.",
+        )

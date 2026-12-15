@@ -3676,3 +3676,372 @@ class Phase2OrderSearchPaginationInvoiceTests(TestCase):
         res_admin = self.client.get(f"/api/orders/admin/{self.order2.id}/invoice/")
         self.assertEqual(res_admin.status_code, status.HTTP_200_OK)
         self.assertTrue(res_admin.content.startswith(b"%PDF-1.4"))
+
+
+
+from unittest.mock import MagicMock, patch
+
+
+class PaidRazorpayCancellationWalletRefundTests(TestCase):
+    def setUp(self):
+        from apps.wallets.models import WalletTransaction
+        from apps.wallets.services import credit_wallet
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="rzpcancel1",
+            email="rzpcancel1@example.com",
+            password="TestPassword123!",
+            role=User.Role.CUSTOMER,
+        )
+        self.other_user = User.objects.create_user(
+            username="rzpcancel2",
+            email="rzpcancel2@example.com",
+            password="TestPassword123!",
+            role=User.Role.CUSTOMER,
+        )
+        self.admin = User.objects.create_user(
+            username="rzpcanceladmin",
+            email="rzpcanceladmin@example.com",
+            password="TestPassword123!",
+            role=User.Role.ADMIN,
+        )
+        self.brand = Brand.objects.create(name="RzpCancelBrand", slug="rzp-cancel-brand")
+        self.category = Category.objects.create(name="RzpCancelCat", slug="rzp-cancel-cat")
+        self.product = Product.objects.create(
+            brand=self.brand,
+            category=self.category,
+            name="Rzp Cancel Shoe",
+            slug="rzp-cancel-shoe",
+            gender=Product.Gender.UNISEX,
+            price=Decimal("3000.00"),
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            sku="RZP-CAN-9",
+            size="9",
+            color="Black",
+            stock_quantity=10,
+            is_active=True,
+        )
+        self.address = Address.objects.create(
+            user=self.user,
+            full_name="Rzp Cust",
+            phone_number="9876543210",
+            address_line_1="Street 1",
+            city="Kochi",
+            state="Kerala",
+            postal_code="682001",
+            country="India",
+        )
+        self.cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=self.cart, product_variant=self.variant, quantity=1)
+        credit_wallet(
+            user=self.user,
+            amount=Decimal("1000.00"),
+            reference_type=WalletTransaction.ReferenceType.ADMIN_ADJUSTMENT,
+            reference_id="seed-rzp-can",
+            idempotency_key="seed-rzp-can-1",
+            description="Seed wallet",
+        )
+
+    def _create_captured_razorpay_order(self, *, use_wallet=False):
+        from apps.payments.services import create_razorpay_payment, verify_razorpay_payment
+
+        order = place_order(
+            user=self.user,
+            address_id=self.address.id,
+            payment_method=Order.PaymentMethod.RAZORPAY,
+            use_wallet=use_wallet,
+        )
+        payable_paise = int(order.payable_amount * 100)
+        mock_client = MagicMock()
+        mock_client.order.create.return_value = {"id": f"order_rzp_{order.id}"}
+        mock_client.utility.verify_payment_signature.return_value = None
+        mock_client.payment.fetch.return_value = {
+            "id": f"pay_rzp_{order.id}",
+            "order_id": f"order_rzp_{order.id}",
+            "amount": payable_paise,
+            "currency": "INR",
+            "status": "captured",
+        }
+        with patch("apps.payments.services.get_razorpay_client", return_value=mock_client):
+            create_razorpay_payment(order_id=order.id)
+            verify_razorpay_payment(
+                razorpay_order_id=f"order_rzp_{order.id}",
+                razorpay_payment_id=f"pay_rzp_{order.id}",
+                razorpay_signature="sig_ok",
+            )
+        order.refresh_from_db()
+        return order
+
+    def test_full_razorpay_paid_order_cancellation_refunds_wallet_and_restores_stock(self):
+        from apps.payments.models import PaymentTransaction
+        from apps.wallets.models import WalletTransaction
+        from apps.wallets.services import get_wallet_balance
+
+        order = self._create_captured_razorpay_order(use_wallet=False)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("1000.00"))
+
+        self.client.force_authenticate(user=self.user)
+        res = self.client.post(
+            f"/api/orders/{order.id}/cancel/",
+            {"cancellation_reason": "Changed my mind"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, Order.OrderStatus.CANCELLED)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.REFUNDED)
+        self.assertEqual(order.cancellation_reason, "Changed my mind")
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("4000.00"))
+
+        tx = PaymentTransaction.objects.get(payment__order=order)
+        self.assertEqual(tx.refund_status, PaymentTransaction.RefundStatus.PROCESSED)
+        self.assertEqual(tx.refund_amount, Decimal("3000.00"))
+
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock_quantity, 10)
+
+        # Repeated cancellation must fail without duplicate credit
+        res_dup = self.client.post(f"/api/orders/{order.id}/cancel/", {}, format="json")
+        self.assertEqual(res_dup.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("4000.00"))
+        self.assertEqual(
+            WalletTransaction.objects.filter(
+                idempotency_key=f"order_razorpay_refund:{order.id}"
+            ).count(),
+            1,
+        )
+
+    def test_partial_wallet_plus_razorpay_cancellation_restores_both_once(self):
+        from apps.wallets.services import get_wallet_balance
+
+        order = self._create_captured_razorpay_order(use_wallet=True)
+        self.assertEqual(order.wallet_amount_used, Decimal("1000.00"))
+        self.assertEqual(order.payable_amount, Decimal("2000.00"))
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("0.00"))
+
+        cancelled = cancel_order(
+            user=self.user,
+            order_id=order.id,
+            cancellation_reason="Mixed cancel",
+        )
+        self.assertEqual(cancelled.order_status, Order.OrderStatus.CANCELLED)
+        self.assertEqual(cancelled.payment_status, Order.PaymentStatus.REFUNDED)
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("3000.00"))
+
+    def test_unauthorized_and_ineligible_and_ledger_rollback(self):
+        from apps.wallets.services import get_wallet_balance
+
+        order = self._create_captured_razorpay_order(use_wallet=False)
+
+        with self.assertRaises(ValidationError):
+            cancel_order(user=self.other_user, order_id=order.id)
+
+        # Ledger failure rolls back everything atomically
+        with patch("apps.orders.services.credit_wallet", side_effect=RuntimeError("Ledger down")):
+            with self.assertRaises(RuntimeError):
+                cancel_order(user=self.user, order_id=order.id)
+
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, Order.OrderStatus.CONFIRMED)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock_quantity, 9)
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("1000.00"))
+
+        # Shipped order cannot be cancelled by customer
+        order.order_status = Order.OrderStatus.SHIPPED
+        order.save(update_fields=["order_status"])
+        with self.assertRaises(ValidationError):
+            cancel_order(user=self.user, order_id=order.id)
+
+    def test_admin_can_cancel_paid_razorpay_order_with_actor_audit(self):
+        from apps.inventory.models import InventoryStockAdjustment
+        from apps.wallets.models import WalletTransaction
+        from apps.wallets.services import get_wallet_balance
+
+        order = self._create_captured_razorpay_order(use_wallet=False)
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.patch(
+            f"/api/orders/admin/{order.id}/status/",
+            {"order_status": Order.OrderStatus.CANCELLED},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("4000.00"))
+        adj = InventoryStockAdjustment.objects.filter(
+            order=order, source=InventoryStockAdjustment.Source.ADMIN_CANCELLATION
+        ).first()
+        self.assertEqual(adj.adjusted_by, self.admin)
+        wtx = WalletTransaction.objects.get(idempotency_key=f"order_razorpay_refund:{order.id}")
+        self.assertEqual(wtx.created_by, self.admin)
+
+
+class PaidRazorpayCancellationConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="rzpconccust",
+            email="rzpconccust@example.com",
+            password="TestPassword123!",
+            role=User.Role.CUSTOMER,
+        )
+        self.brand = Brand.objects.create(name="RzpConcBrand", slug="rzp-conc-brand")
+        self.category = Category.objects.create(name="RzpConcCat", slug="rzp-conc-cat")
+        self.product = Product.objects.create(
+            brand=self.brand,
+            category=self.category,
+            name="Rzp Conc Shoe",
+            slug="rzp-conc-shoe",
+            gender=Product.Gender.UNISEX,
+            price=Decimal("2000.00"),
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            sku="RZP-CONC-9",
+            size="9",
+            color="White",
+            stock_quantity=5,
+            is_active=True,
+        )
+        self.address = Address.objects.create(
+            user=self.user,
+            full_name="Conc Cust",
+            phone_number="9876543210",
+            address_line_1="Street 1",
+            city="Kochi",
+            state="Kerala",
+            postal_code="682001",
+            country="India",
+        )
+        self.cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=self.cart, product_variant=self.variant, quantity=1)
+
+    def test_concurrent_paid_razorpay_cancellations_refund_only_once(self):
+        import threading
+        from django.db import connections
+        from apps.payments.services import create_razorpay_payment, verify_razorpay_payment
+        from apps.wallets.services import get_wallet_balance
+
+        order = place_order(
+            user=self.user,
+            address_id=self.address.id,
+            payment_method=Order.PaymentMethod.RAZORPAY,
+        )
+        mock_client = MagicMock()
+        mock_client.order.create.return_value = {"id": "order_rzp_conc_can"}
+        mock_client.utility.verify_payment_signature.return_value = None
+        mock_client.payment.fetch.return_value = {
+            "id": "pay_rzp_conc_can",
+            "order_id": "order_rzp_conc_can",
+            "amount": 200000,
+            "currency": "INR",
+            "status": "captured",
+        }
+        with patch("apps.payments.services.get_razorpay_client", return_value=mock_client):
+            create_razorpay_payment(order_id=order.id)
+            verify_razorpay_payment(
+                razorpay_order_id="order_rzp_conc_can",
+                razorpay_payment_id="pay_rzp_conc_can",
+                razorpay_signature="sig_ok",
+            )
+
+        successes = []
+        errors = []
+        barrier = threading.Barrier(2)
+
+        def worker():
+            connections.close_all()
+            try:
+                barrier.wait(timeout=5)
+                cancel_order(user=self.user, order_id=order.id)
+                successes.append(True)
+            except ValidationError as exc:
+                errors.append(exc)
+            finally:
+                connections.close_all()
+
+        t1 = threading.Thread(target=worker)
+        t2 = threading.Thread(target=worker)
+        t1.start()
+        t2.start()
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(get_wallet_balance(user=self.user), Decimal("2000.00"))
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock_quantity, 5)
+
+
+class MultiPageInvoicePDFTests(TestCase):
+    def test_invoice_pdf_paginates_more_than_25_items_across_multiple_pages(self):
+        from .invoice_pdf import generate_order_invoice_pdf
+        from .models import OrderItem
+
+        user = User.objects.create_user(
+            username="invuser",
+            email="invuser@example.com",
+            password="Password123!",
+        )
+        brand = Brand.objects.create(name="InvBrand", slug="invbrand", is_active=True)
+        category = Category.objects.create(name="InvCat", slug="invcat", is_active=True)
+        product = Product.objects.create(
+            name="InvShoe",
+            slug="invshoe",
+            brand=brand,
+            category=category,
+            price=Decimal("100.00"),
+            is_active=True,
+        )
+        variant = ProductVariant.objects.create(
+            product=product,
+            sku="INV-SKU-1",
+            size="9",
+            color="Black",
+            stock_quantity=50,
+            is_active=True,
+        )
+        order = Order.objects.create(
+            user=user,
+            order_number="SNK-INV-MULTI-1",
+            order_status=Order.OrderStatus.DELIVERED,
+            payment_method=Order.PaymentMethod.COD,
+            payment_status=Order.PaymentStatus.PAID,
+            subtotal=Decimal("2800.00"),
+            discount_amount=Decimal("0.00"),
+            shipping_fee=Decimal("0.00"),
+            tax_amount=Decimal("0.00"),
+            total_amount=Decimal("2800.00"),
+            payable_amount=Decimal("2800.00"),
+            shipping_full_name="Invoice Tester",
+            shipping_phone="9876543210",
+            shipping_address_line_1="123 Test Street",
+            shipping_city="Kochi",
+            shipping_state="Kerala",
+            shipping_postal_code="682001",
+        )
+        for idx in range(1, 29):
+            OrderItem.objects.create(
+                order=order,
+                product=product,
+                product_variant=variant,
+                product_name=f"MultiPage Sneaker Item {idx:02d}",
+                product_sku=f"INV-SKU-{idx:02d}",
+                size="9",
+                color="Black",
+                unit_price=Decimal("100.00"),
+                quantity=1,
+                line_total=Decimal("100.00"),
+            )
+
+        pdf_bytes = generate_order_invoice_pdf(order)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-1.4"))
+        self.assertIn(b"/Count 2", pdf_bytes)
+        self.assertIn(b"MultiPage Sneaker Item 01", pdf_bytes)
+        self.assertIn(b"MultiPage Sneaker Item 28", pdf_bytes)
+        self.assertIn(b"Grand Total:", pdf_bytes)
+        self.assertIn(b"Page 2 of 2", pdf_bytes)

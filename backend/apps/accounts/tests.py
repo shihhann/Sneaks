@@ -1124,7 +1124,7 @@ class SEC11GoogleOAuthLoggingTests(APITestCase):
         self.assertNotIn("secret_id_tok", joined_logs)
         self.assertNotIn("top_secret", joined_logs)
         self.assertNotIn("secret_auth_code_123", joined_logs)
-        self.assertNotIn("invalid_grant", joined_logs)
+        self.assertIn("invalid_grant", joined_logs)
 
 
 
@@ -1227,3 +1227,49 @@ class GlobalExceptionHandlerTests(APITestCase):
 
         resp_403 = sneaks_exception_handler(PermissionDenied("Forbidden"), {"view": "test"})
         self.assertEqual(resp_403.status_code, status.HTTP_403_FORBIDDEN)
+
+
+
+class AdminCustomerStatusFilterTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="custfiltadmin",
+            email="custfiltadmin@example.com",
+            password="TestPassword123!",
+            role=User.Role.ADMIN,
+        )
+        self.active1 = User.objects.create_user(
+            username="actcust1",
+            email="actcust1@example.com",
+            password="TestPassword123!",
+            role=User.Role.CUSTOMER,
+            is_active=True,
+        )
+        self.blocked1 = User.objects.create_user(
+            username="blkcust1",
+            email="blkcust1@example.com",
+            password="TestPassword123!",
+            role=User.Role.CUSTOMER,
+            is_active=False,
+        )
+
+    def test_admin_customer_status_filter_and_permissions(self):
+        self.client.force_authenticate(user=self.active1)
+        res_unauth = self.client.get("/api/auth/admin/users/?status=blocked")
+        self.assertEqual(res_unauth.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        res_active = self.client.get("/api/auth/admin/users/?status=active")
+        self.assertEqual(res_active.status_code, status.HTTP_200_OK)
+        active_usernames = {row["username"] for row in res_active.data["results"]}
+        self.assertIn("actcust1", active_usernames)
+        self.assertNotIn("blkcust1", active_usernames)
+
+        res_blocked = self.client.get("/api/auth/admin/users/?status=blocked")
+        self.assertEqual(res_blocked.status_code, status.HTTP_200_OK)
+        blocked_usernames = {row["username"] for row in res_blocked.data["results"]}
+        self.assertIn("blkcust1", blocked_usernames)
+        self.assertNotIn("actcust1", blocked_usernames)
+
+        res_bad = self.client.get("/api/auth/admin/users/?status=unknown")
+        self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)

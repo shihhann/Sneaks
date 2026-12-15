@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useGoogleLogin } from "@react-oauth/google";
 
 import Navbar from "../components/Navbar";
@@ -9,7 +9,9 @@ import { sendEmailOTP, googleLoginUser } from "../services/authService";
 
 function SignupPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { checkAuth } = useAuth();
+  const savedSignup = location.state?.signupData;
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -19,11 +21,11 @@ function SignupPage() {
   const [serverError, setServerError] = useState("");
 
   const [formData, setFormData] = useState({
-    fullName: "",
-    username: "",
-    email: "",
-    password: "",
-    confirmPassword: "",
+    fullName: savedSignup?.fullName || "",
+    username: savedSignup?.username || "",
+    email: savedSignup?.email || "",
+    password: savedSignup?.password || "",
+    confirmPassword: savedSignup?.confirmPassword || "",
   });
 
   const handleChange = (event) => {

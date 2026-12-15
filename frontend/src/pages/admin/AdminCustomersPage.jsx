@@ -101,6 +101,7 @@ function AdminCustomersPage() {
     try {
       const data = await getAdminCustomers({
         search,
+        status: statusFilter,
         page,
         pageSize: PAGE_SIZE,
       });
@@ -118,23 +119,13 @@ function AdminCustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, page]);
+  }, [search, statusFilter, page]);
 
   useEffect(() => {
     loadCustomers();
   }, [loadCustomers]);
 
-  const filteredCustomers = useMemo(() => {
-    if (statusFilter === "active") {
-      return customers.filter((customer) => customer.is_active);
-    }
-
-    if (statusFilter === "blocked") {
-      return customers.filter((customer) => !customer.is_active);
-    }
-
-    return customers;
-  }, [customers, statusFilter]);
+  const filteredCustomers = customers;
 
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
 

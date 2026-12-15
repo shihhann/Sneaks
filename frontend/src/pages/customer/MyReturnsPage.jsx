@@ -496,6 +496,16 @@ function MyReturnsPage() {
                 </p>
                 <p className="mt-1 text-[#171717]">{detailItem.reason}</p>
               </div>
+              {detailItem.status === "rejected" && detailItem.rejection_reason && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-red-700">
+                    Rejection Reason
+                  </p>
+                  <p className="mt-1 text-sm text-red-900">
+                    {detailItem.rejection_reason}
+                  </p>
+                </div>
+              )}
 
               <div className="flex items-center justify-between rounded-xl border border-[#EAE4DC] p-4">
                 <div>

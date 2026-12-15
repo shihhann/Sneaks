@@ -10,20 +10,12 @@ function NewArrivals() {
   const [newProducts, setNewProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [wishlistError, setWishlistError] = useState("");
 
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
-
-  const {
-    items: wishlistItems,
-    isLoading: wishlistLoading,
-    isMutating: wishlistMutating,
-    addProduct,
-    removeItem,
-  } = useWishlist();
+  const { user } = useAuth();
+  const { items: wishlistItems } = useWishlist();
 
   const isAdmin = user?.role === "admin";
 
@@ -46,46 +38,17 @@ function NewArrivals() {
     fetchNewArrivals();
   }, []);
 
-  const handleWishlistToggle = async (productId, productName) => {
-    setWishlistError("");
-
-    if (authLoading || wishlistLoading || wishlistMutating) {
-      return;
-    }
-
-    if (!isAuthenticated) {
-      navigate("/login", {
-        state: { from: location },
-      });
-      return;
-    }
-
-    if (isAdmin) {
-      return;
-    }
-
-    try {
-      const existingItem = wishlistItems.find(
-        (item) => Number(item.product.id) === Number(productId),
-      );
-
-      if (existingItem) {
-        await removeItem(existingItem.id);
-      } else {
-        await addProduct(productId);
-      }
-    } catch (err) {
-      console.error("Wishlist update failed:", err);
-      setWishlistError(
-        err?.response?.data?.detail ||
-          "Unable to update wishlist. Please try again.",
-      );
-    }
+  // Navigate to Product Details to select colour and size
+  const handleWishlistSelection = (productId) => {
+    navigate(`/shop/${productId}`, {
+      state: { from: location },
+    });
   };
 
+  // Check whether any variant of this product is already saved
   const isInWishlist = (productId) => {
     return wishlistItems.some(
-      (item) => Number(item.product.id) === Number(productId),
+      (item) => Number(item.product_variant?.product?.id) === Number(productId),
     );
   };
 
@@ -116,16 +79,6 @@ function NewArrivals() {
             <ArrowRight size={17} />
           </Link>
         </div>
-
-        {/* Wishlist Error */}
-        {wishlistError && (
-          <div
-            role="alert"
-            className="mb-5 rounded-xl border border-red-200 bg-white px-4 py-3 text-sm text-[#F62440]"
-          >
-            {wishlistError}
-          </div>
-        )}
 
         {/* Loading State */}
         {loading && (
@@ -200,17 +153,12 @@ function NewArrivals() {
                         type="button"
                         aria-label={
                           saved
-                            ? `Remove ${product.name} from wishlist`
-                            : `Add ${product.name} to wishlist`
+                            ? `View saved options for ${product.name}`
+                            : `Choose options for ${product.name} and add to wishlist`
                         }
                         aria-pressed={saved}
-                        disabled={
-                          authLoading || wishlistLoading || wishlistMutating
-                        }
-                        onClick={() =>
-                          handleWishlistToggle(product.id, product.name)
-                        }
-                        className={`absolute right-2.5 top-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60 ${
+                        onClick={() => handleWishlistSelection(product.id)}
+                        className={`absolute right-2.5 top-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-105 ${
                           saved
                             ? "text-[#F62440]"
                             : "text-[#171717] hover:text-[#F62440]"
@@ -257,11 +205,13 @@ function NewArrivals() {
                       <p className="text-sm font-extrabold text-[#171717]">
                         ₹{Number(product.price).toLocaleString("en-IN")}
                       </p>
+
                       {(() => {
                         const pct = getDiscountPercentage(
                           product.price,
                           product.compare_at_price,
                         );
+
                         return pct ? (
                           <span className="rounded-full bg-[#FFF0F1] px-2 py-0.5 text-[10px] font-bold text-[#F62440]">
                             {pct}% OFF

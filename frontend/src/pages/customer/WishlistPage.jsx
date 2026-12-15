@@ -23,14 +23,14 @@ function WishlistPage() {
 
       setActionError(
         err.response?.data?.detail ||
-          "Unable to remove this product. Please try again.",
+          "Unable to remove this item. Please try again.",
       );
     }
   };
 
-  // Open product details to select size and colour before adding to cart
-  const handleAddToCart = (productId) => {
-    navigate(`/shop/${productId}`, {
+  // Open Product Details with the exact saved variant
+  const handleViewDetails = (productId, variantId) => {
+    navigate(`/shop/${productId}?variant=${variantId}`, {
       state: { fromWishlist: true },
     });
   };
@@ -107,7 +107,7 @@ function WishlistPage() {
             <div className="mb-5">
               <p className="text-sm text-[#686868]">
                 {items.length}{" "}
-                {items.length === 1 ? "product saved" : "products saved"}
+                {items.length === 1 ? "item saved" : "items saved"}
               </p>
             </div>
 
@@ -124,7 +124,10 @@ function WishlistPage() {
             {/* Product Grid */}
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {items.map((item) => {
-                const product = item.product;
+                const variant = item.product_variant;
+                const product = variant?.product;
+
+                if (!product) return null;
 
                 return (
                   <article
@@ -133,14 +136,18 @@ function WishlistPage() {
                   >
                     {/* Product Image and Wishlist Button */}
                     <div className="relative overflow-hidden rounded-lg bg-[#F3EEE7]">
-                      <Link
-                        to={`/shop/${product.id}`}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleViewDetails(product.id, variant.id)
+                        }
                         className="block aspect-[4/5] w-full"
+                        aria-label={`View ${product.name}, ${variant.color || ""}, size ${variant.size || ""}`}
                       >
                         {product.primary_image ? (
                           <img
                             src={product.primary_image}
-                            alt={product.name}
+                            alt={`${product.name} - ${variant.color || "Selected colour"}`}
                             loading="lazy"
                             className="h-full w-full object-cover transition duration-300 hover:scale-105"
                           />
@@ -149,7 +156,7 @@ function WishlistPage() {
                             No image available
                           </div>
                         )}
-                      </Link>
+                      </button>
 
                       <button
                         type="button"
@@ -168,22 +175,57 @@ function WishlistPage() {
 
                     {/* Product Information */}
                     <div className="px-2 pb-1 pt-3 text-center">
-                      <Link to={`/shop/${product.id}`}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleViewDetails(product.id, variant.id)
+                        }
+                        className="w-full"
+                      >
                         <h2 className="line-clamp-2 min-h-6 font-heading text-base font-semibold text-[#171717] transition hover:text-[#F62440]">
                           {product.name}
                         </h2>
-                      </Link>
+                      </button>
 
                       <p className="mt-1.5 text-sm font-semibold text-[#F62440]">
                         ₹{Number(product.price).toLocaleString("en-IN")}
                       </p>
 
-                      {/* Add to Cart */}
+                      {/* Selected Variant Information */}
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-sm text-[#686868]">
+                        {variant.color && (
+                          <div className="flex items-center gap-1.5">
+                            {variant.color_code && (
+                              <span
+                                className="h-4 w-4 rounded-full border border-[#D8D8D8]"
+                                style={{
+                                  backgroundColor: variant.color_code,
+                                }}
+                              />
+                            )}
+
+                            <span>{variant.color}</span>
+                          </div>
+                        )}
+
+                        {variant.size && (
+                          <span>
+                            Size:{" "}
+                            <span className="font-semibold text-[#171717]">
+                              {variant.size}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* View Exact Variant Details */}
                       <button
                         type="button"
-                        onClick={() => handleAddToCart(product.id)}
+                        onClick={() =>
+                          handleViewDetails(product.id, variant.id)
+                        }
                         className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#F62440] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#D91D36]"
-                        title="Choose your size and colour on the product page"
+                        title="View this saved colour and size"
                       >
                         <ShoppingBag size={16} />
                         View Details

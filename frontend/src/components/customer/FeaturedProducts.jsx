@@ -11,20 +11,13 @@ function FeaturedProducts() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [wishlistError, setWishlistError] = useState("");
 
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user } = useAuth();
 
-  const {
-    isMutating,
-    addProduct,
-    removeItem,
-    isInWishlist,
-    items: wishlistItems,
-  } = useWishlist();
+  const { items: wishlistItems = [] } = useWishlist();
 
   useEffect(() => {
     const fetchFeaturedProducts = async () => {
@@ -46,42 +39,11 @@ function FeaturedProducts() {
     fetchFeaturedProducts();
   }, []);
 
-  // Toggle wishlist
-  const handleWishlistToggle = async (productId) => {
-    if (authLoading || isMutating) return;
-
-    if (!isAuthenticated) {
-      navigate("/login", {
-        state: {
-          from: location,
-        },
-      });
-      return;
-    }
-
-    if (user?.role !== "customer") return;
-
-    try {
-      setWishlistError("");
-
-      const existingItem = wishlistItems.find(
-        (item) => Number(item.product.id) === Number(productId),
-      );
-
-      if (existingItem) {
-        await removeItem(existingItem.id);
-      } else {
-        await addProduct(productId);
-      }
-    } catch (err) {
-      console.error("Featured product wishlist action failed:", err);
-
-      setWishlistError(
-        err.response?.data?.detail ||
-          err.response?.data?.product_id?.[0] ||
-          "Unable to update your wishlist. Please try again.",
-      );
-    }
+  // Navigate to Product Details to select colour and size
+  const handleWishlistSelection = (productId) => {
+    navigate(`/shop/${productId}`, {
+      state: { from: location },
+    });
   };
 
   return (
@@ -111,16 +73,6 @@ function FeaturedProducts() {
             <ArrowRight size={17} />
           </Link>
         </div>
-
-        {/* Wishlist Error */}
-        {wishlistError && (
-          <p
-            role="alert"
-            className="mb-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600"
-          >
-            {wishlistError}
-          </p>
-        )}
 
         {/* Loading State */}
         {loading && (
@@ -162,7 +114,12 @@ function FeaturedProducts() {
         {!loading && !error && products.length > 0 && (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {products.map((product) => {
-              const saved = isInWishlist(product.id);
+              // Check whether any variant of this product is saved
+              const saved = wishlistItems.some(
+                (item) =>
+                  Number(item.product_variant?.product?.id) ===
+                  Number(product.id),
+              );
 
               return (
                 <article
@@ -197,22 +154,14 @@ function FeaturedProducts() {
                       FEATURED
                     </span>
 
-                    {/* Wishlist Button */}
+                    {/* Wishlist Navigation */}
                     {user?.role !== "admin" && (
                       <button
                         type="button"
-                        onClick={() => handleWishlistToggle(product.id)}
-                        disabled={authLoading || isMutating}
-                        aria-label={
-                          saved
-                            ? `Remove ${product.name} from wishlist`
-                            : `Add ${product.name} to wishlist`
-                        }
-                        aria-pressed={saved}
-                        title={
-                          saved ? "Remove from Wishlist" : "Add to Wishlist"
-                        }
-                        className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60"
+                        onClick={() => handleWishlistSelection(product.id)}
+                        aria-label={`Select colour and size to manage ${product.name} wishlist`}
+                        title="Select Colour & Size"
+                        className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-105"
                       >
                         <Heart
                           size={19}
@@ -256,11 +205,13 @@ function FeaturedProducts() {
                       <p className="text-sm font-extrabold text-[#171717]">
                         ₹{Number(product.price).toLocaleString("en-IN")}
                       </p>
+
                       {(() => {
                         const pct = getDiscountPercentage(
                           product.price,
                           product.compare_at_price,
                         );
+
                         return pct ? (
                           <span className="rounded-full bg-[#FFF0F1] px-2 py-0.5 text-[10px] font-bold text-[#F62440]">
                             {pct}% OFF

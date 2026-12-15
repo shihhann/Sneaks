@@ -470,13 +470,19 @@ class RazorpayVerificationCancellationConcurrencyTests(TransactionTestCase):
         tx = PaymentTransaction.objects.get(provider_payment_id="pay_conc_1")
 
         if order.order_status == Order.OrderStatus.CONFIRMED:
-            # Verify won the lock: cancellation must have been rejected, wallet stays debited
+            # Verify won the lock and order remained confirmed
             self.assertEqual(len(cancel_errors), 1)
             self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
             self.assertEqual(get_wallet_balance(user=self.user), Decimal("0.00"))
             self.assertEqual(tx.refund_status, PaymentTransaction.RefundStatus.NOT_REQUIRED)
+        elif order.payment_status == Order.PaymentStatus.REFUNDED:
+            # Verify won the lock first, then cancel_worker cancelled and refunded both wallet + Razorpay portions
+            self.assertEqual(order.order_status, Order.OrderStatus.CANCELLED)
+            self.assertEqual(cancel_errors, [])
+            self.assertEqual(get_wallet_balance(user=self.user), Decimal("3000.00"))
+            self.assertEqual(tx.refund_status, PaymentTransaction.RefundStatus.PROCESSED)
         else:
-            # Cancellation won the lock: order stays CANCELLED, wallet reversed once, capture flagged for review
+            # Cancellation won the lock first: order stays CANCELLED, wallet reversed once, capture flagged for review
             self.assertEqual(order.order_status, Order.OrderStatus.CANCELLED)
             self.assertEqual(cancel_errors, [])
             self.assertEqual(get_wallet_balance(user=self.user), Decimal("1000.00"))
@@ -717,3 +723,92 @@ class RazorpayGatewayCancellationGuardTests(TestCase):
         with patch("apps.payments.services.get_razorpay_client") as mock_factory:
             cancel_order(user=self.user, order_id=cod_order.id)
             mock_factory.assert_not_called()
+
+
+
+class LateCaptureCancelledOrderAPITests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from apps.categories.models import Category
+        from apps.customers.models import Address
+        from apps.products.models import Brand, Product, ProductVariant
+        from apps.carts.models import Cart, CartItem
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="latecap1",
+            email="latecap1@example.com",
+            password="TestPassword123!",
+            role=User.Role.CUSTOMER,
+        )
+        self.brand = Brand.objects.create(name="LateCapBrand", slug="latecap-brand")
+        self.category = Category.objects.create(name="LateCapCat", slug="latecap-cat")
+        self.product = Product.objects.create(
+            brand=self.brand,
+            category=self.category,
+            name="LateCap Shoe",
+            slug="latecap-shoe",
+            gender=Product.Gender.UNISEX,
+            price=Decimal("2500.00"),
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            sku="LATE-CAP-9",
+            size="9",
+            color="Black",
+            stock_quantity=5,
+            is_active=True,
+        )
+        self.address = Address.objects.create(
+            user=self.user,
+            full_name="Late Cap",
+            phone_number="9876543210",
+            address_line_1="Street 1",
+            city="Kochi",
+            state="Kerala",
+            postal_code="682001",
+            country="India",
+        )
+        self.cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=self.cart, product_variant=self.variant, quantity=1)
+        self.client.force_authenticate(user=self.user)
+
+    def test_verify_api_late_capture_on_cancelled_order_returns_review_required(self):
+        from rest_framework import status
+        from apps.payments.services import create_razorpay_payment
+
+        order = place_order(
+            user=self.user,
+            address_id=self.address.id,
+            payment_method=Order.PaymentMethod.RAZORPAY,
+        )
+        mock_client = MagicMock()
+        mock_client.order.create.return_value = {"id": "order_late_api_1"}
+        mock_client.order.payments.return_value = {"items": []}
+        mock_client.utility.verify_payment_signature.return_value = None
+        mock_client.payment.fetch.return_value = {
+            "id": "pay_late_api_1",
+            "order_id": "order_late_api_1",
+            "amount": 250000,
+            "currency": "INR",
+            "status": "captured",
+        }
+
+        with patch("apps.payments.services.get_razorpay_client", return_value=mock_client):
+            create_razorpay_payment(order_id=order.id)
+            cancel_order(user=self.user, order_id=order.id, cancellation_reason="Cancelled before callback")
+
+            res = self.client.post(
+                "/api/payments/verify/",
+                {
+                    "razorpay_order_id": "order_late_api_1",
+                    "razorpay_payment_id": "pay_late_api_1",
+                    "razorpay_signature": "sig_valid",
+                },
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data["order_status"], Order.OrderStatus.CANCELLED)
+        self.assertEqual(res.data["order_payment_status"], Order.PaymentStatus.PAID)
+        self.assertTrue(res.data["refund_review_required"])

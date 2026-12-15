@@ -72,7 +72,16 @@ function getAllowedNextStatuses(order) {
 
     const forwardStatuses = PROGRESSION_STATUSES.slice(currentIndex + 1);
 
-    if (order.payment_status !== "paid") {
+    const isZeroAmountCouponOrder =
+        Number(order.payable_amount || 0) === 0 &&
+        Number(order.wallet_amount_used || 0) === 0;
+    const canAdminCancel =
+        order.payment_status !== "paid" ||
+        order.payment_method === "wallet" ||
+        order.payment_method === "razorpay" ||
+        isZeroAmountCouponOrder;
+
+    if (canAdminCancel) {
         return [...forwardStatuses, "cancelled"];
     }
 
@@ -897,14 +906,33 @@ function AdminOrderDetailsPage() {
                             </div>
                         )}
 
-                        <div className="rounded-xl bg-[#FFFAF3] p-4">
-                            <p className="text-xs text-[#686868]">
-                                Total Amount
-                            </p>
+                        <div className="rounded-xl bg-[#FFFAF3] p-4 space-y-2">
+                            <div>
+                                <p className="text-xs text-[#686868]">
+                                    Total Amount
+                                </p>
 
-                            <p className="mt-1 font-heading text-2xl font-extrabold text-[#171717]">
-                                {formatPrice(order.total_amount)}
-                            </p>
+                                <p className="mt-1 font-heading text-2xl font-extrabold text-[#171717]">
+                                    {formatPrice(order.total_amount)}
+                                </p>
+                            </div>
+
+                            {Number(order.wallet_amount_used || 0) > 0 && (
+                                <div className="border-t border-[#EAE4DC] pt-2 text-xs">
+                                    <div className="flex justify-between text-[#686868]">
+                                        <span>Paid via Wallet</span>
+                                        <span className="font-semibold text-[#171717]">
+                                            {formatPrice(order.wallet_amount_used)}
+                                        </span>
+                                    </div>
+                                    <div className="mt-1 flex justify-between text-[#686868]">
+                                        <span>Payable Amount</span>
+                                        <span className="font-bold text-[#F62440]">
+                                            {formatPrice(order.payable_amount)}
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </SectionCard>
@@ -945,7 +973,7 @@ function AdminOrderDetailsPage() {
                         </span>
                     </div>
 
-                    <div className="border-t border-[#EAE4DC] pt-4">
+                    <div className="border-t border-[#EAE4DC] pt-4 space-y-2">
                         <div className="flex justify-between gap-4">
                             <span className="font-bold text-[#171717]">
                                 Grand Total
@@ -955,6 +983,25 @@ function AdminOrderDetailsPage() {
                                 {formatPrice(order.total_amount)}
                             </span>
                         </div>
+
+                        {Number(order.wallet_amount_used || 0) > 0 && (
+                            <>
+                                <div className="flex justify-between gap-4 text-sm">
+                                    <span className="text-[#686868]">Wallet Paid</span>
+                                    <span className="font-semibold text-green-700">
+                                        - {formatPrice(order.wallet_amount_used)}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between gap-4 text-sm">
+                                    <span className="font-semibold text-[#171717]">
+                                        Net Payable
+                                    </span>
+                                    <span className="font-bold text-[#171717]">
+                                        {formatPrice(order.payable_amount)}
+                                    </span>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
             </SectionCard>
@@ -1124,14 +1171,25 @@ function AdminOrderDetailsPage() {
                             </span>.
                         </p>
 
-                        <div className="mt-4 rounded-xl bg-[#FFFAF3] p-4">
-                            <p className="text-xs text-[#686868]">
-                                Amount to collect
-                            </p>
+                        <div className="mt-4 rounded-xl bg-[#FFFAF3] p-4 space-y-2">
+                            <div>
+                                <p className="text-xs text-[#686868]">
+                                    Amount to collect
+                                </p>
 
-                            <p className="mt-1 font-heading text-xl font-extrabold text-[#171717]">
-                                {formatPrice(order.total_amount)}
-                            </p>
+                                <p className="mt-1 font-heading text-xl font-extrabold text-[#171717]">
+                                    {formatPrice(order.payable_amount ?? order.total_amount)}
+                                </p>
+                            </div>
+
+                            {Number(order.wallet_amount_used || 0) > 0 && (
+                                <p className="text-xs text-[#686868]">
+                                    Already paid via Sneaks Wallet:{" "}
+                                    <span className="font-semibold text-[#171717]">
+                                        {formatPrice(order.wallet_amount_used)}
+                                    </span>
+                                </p>
+                            )}
                         </div>
 
                         {paidError && (

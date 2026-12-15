@@ -63,7 +63,13 @@ function formatShortDate(value) {
 
 function formatDateTime(value) {
   if (!value) return "—";
-  const date = new Date(value);
+  let date;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    date = new Date(year, month - 1, day);
+  } else {
+    date = new Date(value);
+  }
   if (Number.isNaN(date.getTime())) return "—";
   return date.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -577,7 +583,7 @@ function AdminDashboardPage() {
           <KpiCard
             title="Categories"
             value={Number(snapshot.total_categories || 0)}
-            subtitle="Active catalog categories"
+            subtitle="Non-deleted catalog categories"
             icon={Layers}
           />
         </div>

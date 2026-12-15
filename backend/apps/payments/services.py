@@ -76,14 +76,6 @@ def _redeem_reserved_coupon(order):
         .get(id=coupon_usage.coupon_id)
     )
 
-    if (
-        coupon.usage_limit is not None
-        and coupon.usage_count >= coupon.usage_limit
-    ):
-        raise ValidationError(
-            "This coupon usage limit has been reached."
-        )
-
     coupon_usage.status = CouponUsage.UsageStatus.REDEEMED
     coupon_usage.redeemed_at = timezone.now()
     coupon_usage.save(

@@ -114,6 +114,40 @@ function OrderSuccessPage() {
                         </div>
                     </div>
                 ) : order ? (
+                    order.order_status?.toLowerCase() === "cancelled" ? (
+                        <section className="w-full max-w-[620px] rounded-2xl border border-amber-200 bg-white px-6 py-10 text-center shadow-sm sm:px-12">
+                            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-700">
+                                Order Cancelled
+                            </p>
+
+                            <h1 className="mt-3 font-heading text-2xl font-bold text-[#171717] sm:text-3xl">
+                                {order.payment_status?.toLowerCase() === "paid"
+                                    ? "Payment Flagged for Refund Review"
+                                    : "This Order Was Cancelled"}
+                            </h1>
+
+                            <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[#686868]">
+                                {order.payment_status?.toLowerCase() === "paid"
+                                    ? "Your payment was captured after this order was cancelled and has been flagged for refund review. Please check your order details."
+                                    : "This order is cancelled and cannot be confirmed."}
+                            </p>
+
+                            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
+                                <Link
+                                    to={`/orders/${order.id}`}
+                                    className="inline-flex items-center justify-center rounded-lg bg-[#F62440] px-6 py-3 text-sm font-semibold text-white hover:bg-[#D91D36]"
+                                >
+                                    View Order Details
+                                </Link>
+                                <Link
+                                    to="/shop"
+                                    className="inline-flex items-center justify-center rounded-lg border border-[#EAE4DC] px-6 py-3 text-sm font-semibold text-[#171717] hover:border-[#F62440]"
+                                >
+                                    Continue Shopping
+                                </Link>
+                            </div>
+                        </section>
+                    ) : (
                     <section className="w-full max-w-[620px] rounded-2xl border border-[#EAE4DC] bg-white px-6 py-10 text-center shadow-sm sm:px-12">
                         <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-50">
                             <CheckCircle2
@@ -209,6 +243,7 @@ function OrderSuccessPage() {
                             </Link>
                         </div>
                     </section>
+                    )
                 ) : (
                     <div className="text-center">
                         <p className="text-sm text-[#686868]">

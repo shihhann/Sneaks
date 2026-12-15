@@ -345,6 +345,19 @@ function OrderDetailsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
+                {order.payment_method === "razorpay" &&
+                  order.payment_status === "pending" &&
+                  orderStatus === "pending" && (
+                    <Link
+                      to={`/checkout?retry_order=${order.id}`}
+                      state={{ retryOrderId: order.id }}
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#F62440] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#dc1d36]"
+                    >
+                      <CreditCard size={14} />
+                      Retry Payment
+                    </Link>
+                  )}
+
                 <button
                   type="button"
                   onClick={handleDownloadInvoice}

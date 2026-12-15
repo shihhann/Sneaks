@@ -23,6 +23,7 @@ function PaymentFailurePage() {
     searchParams.get("reason") ||
     "Your online payment could not be completed or verified. No unverified payment has been marked as paid.";
   const amount = state.amount;
+  const reviewRequired = Boolean(state.reviewRequired);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FFFAF3]">
@@ -35,7 +36,9 @@ function PaymentFailurePage() {
           </div>
 
           <h1 className="mt-5 text-center font-heading text-2xl font-bold text-[#171717] sm:text-3xl">
-            Payment Not Completed
+            {reviewRequired
+              ? "Order Cancelled — Payment Under Review"
+              : "Payment Not Completed"}
           </h1>
 
           <p className="mt-3 text-center text-sm leading-6 text-[#686868]">
@@ -65,14 +68,21 @@ function PaymentFailurePage() {
           )}
 
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => navigate("/checkout")}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#F62440] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#dc1d36]"
-            >
-              <RefreshCw size={16} />
-              Return to Checkout
-            </button>
+            {!reviewRequired && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    orderId ? `/checkout?retry_order=${orderId}` : "/checkout",
+                    orderId ? { state: { retryOrderId: orderId } } : undefined
+                  )
+                }
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#F62440] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#dc1d36]"
+              >
+                <RefreshCw size={16} />
+                {orderId ? "Retry Payment" : "Return to Checkout"}
+              </button>
+            )}
 
             {orderId ? (
               <Link

@@ -371,11 +371,24 @@ def place_order(
 def _validate_cancellation_payment_state(order):
     from apps.payments.services import ensure_razorpay_order_cancellable
 
+    def _is_paid_razorpay_cancellable():
+        return (
+            order.payment_method == Order.PaymentMethod.RAZORPAY
+            and order.payment_status == Order.PaymentStatus.PAID
+            and PaymentTransaction.objects.filter(
+                payment__order=order,
+                status=PaymentTransaction.TransactionStatus.CAPTURED,
+            ).exists()
+        )
+
     def _check_local_state():
         is_zero_amount_coupon_order = (
             order.payable_amount == Decimal("0.00")
             and order.wallet_amount_used == Decimal("0.00")
         )
+        if _is_paid_razorpay_cancellable():
+            return
+
         if (
             order.payment_status == Order.PaymentStatus.PAID
             and order.payment_method != Order.PaymentMethod.WALLET
@@ -397,9 +410,10 @@ def _validate_cancellation_payment_state(order):
             )
 
     _check_local_state()
-    ensure_razorpay_order_cancellable(order)
-    order.refresh_from_db(fields=["payment_status", "order_status"])
-    _check_local_state()
+    if not _is_paid_razorpay_cancellable():
+        ensure_razorpay_order_cancellable(order)
+        order.refresh_from_db(fields=["payment_status", "order_status"])
+        _check_local_state()
 
 
 def _execute_order_cancellation(
@@ -472,6 +486,74 @@ def _execute_order_cancellation(
             created_by=actor,
         )
 
+    razorpay_refunded = False
+    if (
+        order.payment_method == Order.PaymentMethod.RAZORPAY
+        and order.payment_status == Order.PaymentStatus.PAID
+        and order.payable_amount > Decimal("0.00")
+    ):
+        captured_txs = list(
+            PaymentTransaction.objects
+            .select_for_update()
+            .select_related("payment")
+            .filter(
+                payment__order=order,
+                status=PaymentTransaction.TransactionStatus.CAPTURED,
+            )
+            .order_by("id")
+        )
+        captured_amount = sum(
+            (tx.amount for tx in captured_txs),
+            Decimal("0.00"),
+        )
+        if (
+            not captured_txs
+            or captured_amount <= Decimal("0.00")
+            or captured_amount != order.payable_amount
+        ):
+            raise ValidationError(
+                "Captured Razorpay amount is inconsistent with order payable amount."
+            )
+
+        credit_wallet(
+            user=order.user,
+            amount=captured_amount,
+            reference_type=WalletTransaction.ReferenceType.ORDER_REVERSAL,
+            reference_id=str(order.id),
+            idempotency_key=f"order_razorpay_refund:{order.id}",
+            description=f"Wallet refund for cancelled Razorpay order {order.order_number}",
+            created_by=actor,
+        )
+
+        now = timezone.now()
+        refund_note = (
+            cancellation_reason.strip()
+            if isinstance(cancellation_reason, str) and cancellation_reason.strip()
+            else "Order cancelled - refunded to Sneaks Wallet"
+        )
+        payment_ids = set()
+        for tx in captured_txs:
+            tx.refund_status = PaymentTransaction.RefundStatus.PROCESSED
+            tx.refund_amount = tx.amount
+            tx.refund_reason = refund_note
+            tx.refunded_at = now
+            tx.save(
+                update_fields=[
+                    "refund_status",
+                    "refund_amount",
+                    "refund_reason",
+                    "refunded_at",
+                    "updated_at",
+                ]
+            )
+            payment_ids.add(tx.payment_id)
+
+        Payment.objects.filter(id__in=payment_ids).update(
+            status=Payment.PaymentStatus.REFUNDED,
+            updated_at=now,
+        )
+        razorpay_refunded = True
+
     order.order_status = Order.OrderStatus.CANCELLED
     order.cancelled_at = timezone.now()
     update_fields = [
@@ -484,7 +566,7 @@ def _execute_order_cancellation(
         order.cancellation_reason = cancellation_reason
         update_fields.append("cancellation_reason")
 
-    if (
+    if razorpay_refunded or (
         order.payment_method == Order.PaymentMethod.WALLET
         and order.wallet_amount_used > Decimal("0.00")
     ):
@@ -528,7 +610,7 @@ def cancel_order(*, user, order_id, cancellation_reason=""):
 
 
 @transaction.atomic
-def admin_update_order_status(*, order_id, new_status):
+def admin_update_order_status(*, order_id, new_status, actor=None):
 
     try:
         order = Order.objects.select_for_update().get(id=order_id)
@@ -579,7 +661,7 @@ def admin_update_order_status(*, order_id, new_status):
             stock_source="admin_cancellation",
             stock_reason_prefix="Stock restored after admin cancellation",
             cancellation_reason=None,
-            actor=None,
+            actor=actor,
         )
 
     order.order_status = new_status

@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   MapPin,
   ShoppingBag,
@@ -19,7 +19,7 @@ import CustomerFooter from "../../components/customer/CustomerFooter";
 
 import { getCart } from "../../services/cartService";
 import addressService from "../../services/addressService";
-import { placeOrder } from "../../services/orderService";
+import { placeOrder, getOrderDetails } from "../../services/orderService";
 import { getWalletSummary } from "../../services/walletService";
 import { validateCoupon } from "../../services/couponService";
 import {
@@ -89,6 +89,10 @@ const getErrorMessage = (err, fallback) => {
 
 function CheckoutPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const retryOrderId =
+    location.state?.retryOrderId || searchParams.get("retry_order");
 
   const [cart, setCart] = useState(null);
   const [addresses, setAddresses] = useState([]);
@@ -203,19 +207,35 @@ function CheckoutPage() {
         setLoading(true);
         setError("");
 
-        const [cartData, addressData, walletData] = await Promise.all([
-          getCart(),
-          addressService.getAddresses(),
-          getWalletSummary().catch((walletErr) => {
-            console.error("Failed to load wallet balance:", walletErr);
-            return null;
-          }),
-        ]);
+        const [cartData, addressData, walletData, retryOrderData] =
+          await Promise.all([
+            getCart(),
+            addressService.getAddresses(),
+            getWalletSummary().catch((walletErr) => {
+              console.error("Failed to load wallet balance:", walletErr);
+              return null;
+            }),
+            retryOrderId
+              ? getOrderDetails(retryOrderId).catch((retryErr) => {
+                  console.error("Failed to load pending order for retry:", retryErr);
+                  return null;
+                })
+              : Promise.resolve(null),
+          ]);
 
         if (!isMounted) return;
 
         setCart(cartData);
         setAddresses(addressData);
+        if (
+          retryOrderData &&
+          retryOrderData.payment_method === "razorpay" &&
+          retryOrderData.payment_status !== "paid" &&
+          retryOrderData.order_status !== "cancelled"
+        ) {
+          setPendingRazorpayOrder(retryOrderData);
+          setPaymentMethod("razorpay");
+        }
         if (walletData) {
           setWalletBalance(Number(walletData.balance || 0));
           setWalletUnavailable(false);
@@ -411,6 +431,23 @@ function CheckoutPage() {
                 razorpay_signature:
                   response.razorpay_signature,
               });
+
+            const isCancelledOrReview =
+              Boolean(verificationResult?.refund_review_required) ||
+              String(verificationResult?.order_status || "").toLowerCase() ===
+                "cancelled";
+
+            if (isCancelledOrReview) {
+              resolve({
+                success: false,
+                reviewRequired: true,
+                message:
+                  verificationResult?.message ||
+                  "This order was already cancelled before payment verification completed. Your payment has been flagged for refund review.",
+              });
+
+              return;
+            }
 
             const isPaid =
               String(
@@ -670,6 +707,7 @@ function CheckoutPage() {
           reason: result.message || "Payment was not completed.",
           amount: order.payable_amount ?? order.total_amount,
           paymentMethod: order.payment_method,
+          reviewRequired: Boolean(result.reviewRequired),
         },
       });
     } catch (err) {

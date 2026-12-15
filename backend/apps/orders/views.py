@@ -306,6 +306,7 @@ class AdminOrderStatusUpdateView(APIView):
             order = admin_update_order_status(
                 order_id=pk,
                 new_status=serializer.validated_data["order_status"],
+                actor=request.user,
             )
         except DjangoValidationError as exc:
             raise DRFValidationError(exc.messages)

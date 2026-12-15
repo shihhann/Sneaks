@@ -10,8 +10,11 @@ function ProductGallery({ images = [], selectedColor, onColorChange }) {
 
   // Filter images for selected colour.
   // Common images (color: null) remain available.
+  const normalizedSelectedColor = (selectedColor || "").trim().toLowerCase();
   const filteredImages = images.filter(
-    (image) => !image.color || image.color === selectedColor,
+    (image) =>
+      !image.color ||
+      image.color.trim().toLowerCase() === normalizedSelectedColor,
   );
 
   // If selected colour has no image, use common images.
@@ -32,7 +35,10 @@ function ProductGallery({ images = [], selectedColor, onColorChange }) {
   const handleThumbnailClick = (image) => {
     setSelectedImage(image);
 
-    if (image.color && image.color !== selectedColor) {
+    if (
+      image.color &&
+      image.color.trim().toLowerCase() !== normalizedSelectedColor
+    ) {
       onColorChange?.(image.color);
     }
   };

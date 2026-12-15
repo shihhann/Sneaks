@@ -228,7 +228,7 @@ class CartItemListCreateView(APIView):
 
             WishlistItem.objects.filter(
                 wishlist__user=request.user,
-                product=variant.product,
+                product_variant=variant,
             ).delete()
 
         cart = get_object_or_404(

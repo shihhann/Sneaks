@@ -1,15 +1,17 @@
 
 import api from "./api";
 
-// Fetch customers with backend search and pagination
+// Fetch customers with backend search, status filter, and pagination
 export const getAdminCustomers = async ({
   search = "",
+  status = "",
   page = 1,
   pageSize = 10,
 } = {}) => {
   const response = await api.get("auth/admin/users/", {
     params: {
       search: search || undefined,
+      status: status && status !== "all" ? status : undefined,
       page,
       page_size: pageSize,
     },

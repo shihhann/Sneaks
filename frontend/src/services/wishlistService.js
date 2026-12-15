@@ -7,10 +7,10 @@ export const getWishlist = async () => {
   return response.data;
 };
 
-// Add product to wishlist
-export const addToWishlist = async (productId) => {
+// Add selected product variant to wishlist
+export const addToWishlist = async (variantId) => {
   const response = await api.post("wishlist/items/", {
-    product_id: productId,
+    variant_id: variantId,
   });
 
   return response.data;

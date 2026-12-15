@@ -265,8 +265,8 @@ function AdminCouponsPage() {
                 form.discount_type === "percentage"
                     ? form.maximum_discount_amount || null
                     : null,
-            start_at: form.start_at,
-            expires_at: form.expires_at,
+            start_at: new Date(form.start_at).toISOString(),
+            expires_at: new Date(form.expires_at).toISOString(),
             usage_limit: form.usage_limit || null,
             is_active: form.is_active,
         };

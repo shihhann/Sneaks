@@ -17,16 +17,36 @@ def generate_order_invoice_pdf(order) -> bytes:
     Generate an authoritative A4 PDF invoice for an Order without external dependencies.
     Only includes charges actually recorded on the Order (never invents tax or GST IDs).
     """
-    commands = []
+    pages_commands = [[]]
 
     def add_text(x: int, y: int, text: str, *, size: int = 10, bold: bool = False):
         font = "/F2" if bold else "/F1"
-        commands.append(
+        pages_commands[-1].append(
             f"BT {font} {size} Tf 1 0 0 1 {x} {y} Tm ({_pdf_escape(text)}) Tj ET"
         )
 
     def add_line(x1: int, y1: int, x2: int, y2: int):
-        commands.append(f"{x1} {y1} m {x2} {y2} l S")
+        pages_commands[-1].append(f"{x1} {y1} m {x2} {y2} l S")
+
+    def draw_items_header(current_y: int) -> int:
+        add_text(45, current_y, "Item", size=9, bold=True)
+        add_text(285, current_y, "Variant", size=9, bold=True)
+        add_text(385, current_y, "Qty", size=9, bold=True)
+        add_text(425, current_y, "Unit Price", size=9, bold=True)
+        add_text(495, current_y, "Total", size=9, bold=True)
+        current_y -= 8
+        add_line(45, current_y, 550, current_y)
+        return current_y - 16
+
+    def start_new_page(*, with_items_header: bool) -> int:
+        pages_commands.append([])
+        add_text(45, 790, "SNEAKS", size=16, bold=True)
+        add_text(340, 790, f"Invoice / Order #: {order.order_number} (Continued)", size=9, bold=True)
+        add_line(45, 776, 550, 776)
+        next_y = 756
+        if with_items_header:
+            next_y = draw_items_header(next_y)
+        return next_y
 
     # Header
     add_text(45, 790, "SNEAKS", size=20, bold=True)
@@ -72,18 +92,11 @@ def generate_order_invoice_pdf(order) -> bytes:
     y -= 18
 
     # Items Table Header
-    add_text(45, y, "Item", size=9, bold=True)
-    add_text(285, y, "Variant", size=9, bold=True)
-    add_text(385, y, "Qty", size=9, bold=True)
-    add_text(425, y, "Unit Price", size=9, bold=True)
-    add_text(495, y, "Total", size=9, bold=True)
-    y -= 8
-    add_line(45, y, 550, y)
-    y -= 16
+    y = draw_items_header(y)
 
     for item in order.items.all():
-        if y < 130:
-            break
+        if y < 95:
+            y = start_new_page(with_items_header=True)
         name = (item.product_name or "")[:40]
         variant = f"{item.color or '-'} / {item.size or '-'}"[:18]
         add_text(45, y, name, size=9)
@@ -96,6 +109,9 @@ def generate_order_invoice_pdf(order) -> bytes:
     y -= 6
     add_line(45, y, 550, y)
     y -= 20
+
+    if y < 210:
+        y = start_new_page(with_items_header=False)
 
     # Summary Totals
     def add_total_row(label: str, value: str, *, bold: bool = False):
@@ -134,20 +150,32 @@ def generate_order_invoice_pdf(order) -> bytes:
         size=8,
     )
 
-    stream_bytes = "\n".join(commands).encode("latin-1")
+    total_pages = len(pages_commands)
+    for page_idx, page_cmds in enumerate(pages_commands, start=1):
+        page_cmds.append(
+            f"BT /F1 8 Tf 1 0 0 1 495 55 Tm ({_pdf_escape(f'Page {page_idx} of {total_pages}')}) Tj ET"
+        )
 
+    kids_refs = " ".join(f"{5 + i * 2} 0 R" for i in range(total_pages))
     objects = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n",
-        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
-        (
-            f"6 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("latin-1")
+        f"2 0 obj\n<< /Type /Pages /Kids [{kids_refs}] /Count {total_pages} >>\nendobj\n".encode("latin-1"),
+        b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+    ]
+
+    for i, page_cmds in enumerate(pages_commands):
+        page_obj_id = 5 + i * 2
+        content_obj_id = 6 + i * 2
+        stream_bytes = "\n".join(page_cmds).encode("latin-1")
+        objects.append(
+            f"{page_obj_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_obj_id} 0 R >>\nendobj\n".encode("latin-1")
+        )
+        objects.append(
+            f"{content_obj_id} 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("latin-1")
             + stream_bytes
             + b"\nendstream\nendobj\n"
-        ),
-    ]
+        )
 
     pdf = bytearray(b"%PDF-1.4\n")
     offsets = [0]

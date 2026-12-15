@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { CheckCircle2, ChevronRight, Heart, ShoppingBag, Star } from "lucide-react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router";
+import {
+  CheckCircle2,
+  ChevronRight,
+  Heart,
+  ShoppingBag,
+  Star,
+} from "lucide-react";
+
 import { getDiscountPercentage } from "../../utils/pricing";
 
 const MAX_CART_ITEM_QUANTITY = 10;
@@ -25,16 +38,20 @@ function ProductDetailsPage() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const requestedVariantId = searchParams.get("variant");
 
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const {
     isLoading: wishlistLoading,
     isMutating: wishlistMutating,
-    addProduct,
+    addVariant,
     removeItem,
     refreshWishlist,
     items: wishlistItems,
+    isVariantInWishlist,
   } = useWishlist();
 
   const [product, setProduct] = useState(null);
@@ -104,6 +121,26 @@ function ProductDetailsPage() {
     };
   }, [productId]);
 
+  // Automatically select the exact variant passed from Wishlist
+  useEffect(() => {
+    if (!product || !requestedVariantId) return;
+
+    const requestedVariant = product.variants?.find(
+      (variant) => Number(variant.id) === Number(requestedVariantId),
+    );
+
+    // Only select a variant belonging to this product
+    if (!requestedVariant) return;
+
+    setSelectedColor(requestedVariant.color);
+    setSelectedSize(requestedVariant.size);
+    setQuantity(1);
+    setCartMessage("");
+    setCartError("");
+    setWishlistMessage("");
+    setWishlistError("");
+  }, [product, requestedVariantId]);
+
   // Get unique colour options and colour codes
   const availableColors = useMemo(() => {
     if (!product?.variants) return [];
@@ -136,14 +173,18 @@ function ProductDetailsPage() {
     (variant) => variant.size === selectedSize,
   );
 
-  // Check whether product is already in wishlist
-  const isInWishlist = wishlistItems.some(
-    (item) => Number(item.product.id) === Number(product?.id),
-  );
+  // Check whether the selected variant is already in wishlist
+  const isInWishlist = selectedVariant
+    ? isVariantInWishlist(selectedVariant.id)
+    : false;
 
-  const wishlistItem = wishlistItems.find(
-    (item) => Number(item.product.id) === Number(product?.id),
-  );
+  // Find the exact wishlist item for the selected variant
+  const wishlistItem = selectedVariant
+    ? wishlistItems.find(
+        (item) =>
+          Number(item.product_variant?.id) === Number(selectedVariant.id),
+      )
+    : null;
 
   // Change colour and reset size and quantity
   const handleColorChange = (color) => {
@@ -154,6 +195,8 @@ function ProductDetailsPage() {
     setQuantity(1);
     setCartMessage("");
     setCartError("");
+    setWishlistMessage("");
+    setWishlistError("");
   };
 
   // Change size and reset quantity
@@ -162,6 +205,8 @@ function ProductDetailsPage() {
     setQuantity(1);
     setCartMessage("");
     setCartError("");
+    setWishlistMessage("");
+    setWishlistError("");
   };
 
   // Handle quantity changes with stock and per-item limit validation
@@ -187,7 +232,7 @@ function ProductDetailsPage() {
   const canSelectQuantity =
     selectedVariant?.is_available && selectedVariant?.available_stock > 0;
 
-  // Toggle product wishlist
+  // Toggle selected variant in wishlist
   const handleWishlistToggle = async () => {
     if (authLoading || wishlistLoading || wishlistMutating || !product) {
       return;
@@ -209,16 +254,23 @@ function ProductDetailsPage() {
       return;
     }
 
+    // Require colour and size selection
+    if (!selectedVariant) {
+      setWishlistError("Please select a colour and size first.");
+      setWishlistMessage("");
+      return;
+    }
+
     try {
       setWishlistError("");
       setWishlistMessage("");
 
       if (isInWishlist && wishlistItem) {
         await removeItem(wishlistItem.id);
-        setWishlistMessage("Product removed from your wishlist.");
+        setWishlistMessage("Product variant removed from your wishlist.");
       } else {
-        await addProduct(product.id);
-        setWishlistMessage("Product added to your wishlist.");
+        await addVariant(selectedVariant.id);
+        setWishlistMessage("Product variant added to your wishlist.");
       }
     } catch (err) {
       console.error("Wishlist action failed:", err);
@@ -226,7 +278,7 @@ function ProductDetailsPage() {
       const errorData = err.response?.data;
 
       setWishlistError(
-        errorData?.product_id?.[0] ||
+        errorData?.variant_id?.[0] ||
           errorData?.detail ||
           "Unable to update your wishlist. Please try again.",
       );
@@ -337,7 +389,9 @@ function ProductDetailsPage() {
               <Link to="/" className="transition hover:text-[#F62440]">
                 Home
               </Link>
+
               <ChevronRight size={14} className="text-[#929292]" />
+
               {product.category_name && product.category_id ? (
                 <>
                   <Link
@@ -346,9 +400,11 @@ function ProductDetailsPage() {
                   >
                     {product.category_name}
                   </Link>
+
                   <ChevronRight size={14} className="text-[#929292]" />
                 </>
               ) : null}
+
               <span className="truncate font-semibold text-[#171717]">
                 {product.name}
               </span>
@@ -383,7 +439,9 @@ function ProductDetailsPage() {
                         size={15}
                         className="fill-[#F59E0B] text-[#F59E0B]"
                       />
+
                       <span>{Number(product.average_rating).toFixed(2)}</span>
+
                       <span className="text-xs font-normal text-[#686868]">
                         ({product.review_count}{" "}
                         {product.review_count === 1 ? "review" : "reviews"})
@@ -407,11 +465,13 @@ function ProductDetailsPage() {
                             "en-IN",
                           )}
                         </p>
+
                         {(() => {
                           const discountPct = getDiscountPercentage(
                             product.price,
                             product.compare_at_price,
                           );
+
                           return discountPct ? (
                             <span className="rounded-full bg-[#FFF0F1] px-2.5 py-0.5 text-xs font-bold text-[#F62440]">
                               {discountPct}% OFF
@@ -569,6 +629,7 @@ function ProductDetailsPage() {
                     <h3 className="font-heading text-base font-bold text-[#171717]">
                       Product Highlights
                     </h3>
+
                     <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {product.highlights.map((highlight, idx) => (
                         <li
@@ -579,6 +640,7 @@ function ProductDetailsPage() {
                             size={16}
                             className="mt-0.5 shrink-0 text-[#F62440]"
                           />
+
                           <span>{highlight}</span>
                         </li>
                       ))}

@@ -24,17 +24,9 @@ function ShopPage() {
   const urlCategory = (searchParams.get("category") || "").trim();
   const initialCategory = /^\d+$/.test(urlCategory) ? urlCategory : "all";
 
-  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user } = useAuth();
 
-  const {
-    items: wishlistItems,
-    isMutating,
-    addProduct,
-    removeItem,
-    isInWishlist,
-  } = useWishlist();
-
-  const [wishlistError, setWishlistError] = useState("");
+  const { items: wishlistItems } = useWishlist();
 
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
@@ -64,44 +56,13 @@ function ShopPage() {
   const [error, setError] = useState("");
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  // Add or remove a product from the customer's wishlist
-  const handleWishlistToggle = async (productId) => {
-    if (authLoading || isMutating) return;
-
-    // Guest users must sign in before using the wishlist.
-    if (!isAuthenticated) {
-      navigate("/login", {
-        state: {
-          from: location,
-        },
-      });
-      return;
-    }
-
-    // Wishlist is available only to customer accounts.
-    if (user?.role !== "customer") return;
-
-    try {
-      setWishlistError("");
-
-      const existingItem = wishlistItems.find(
-        (item) => Number(item.product.id) === Number(productId),
-      );
-
-      if (existingItem) {
-        await removeItem(existingItem.id);
-      } else {
-        await addProduct(productId);
-      }
-    } catch (err) {
-      console.error("Wishlist action failed:", err);
-
-      setWishlistError(
-        err.response?.data?.detail ||
-          err.response?.data?.product_id?.[0] ||
-          "Unable to update your wishlist. Please try again.",
-      );
-    }
+  // Navigate to product details so the customer can select a variant.
+  const handleWishlistSelection = (productId) => {
+    navigate(`/shop/${productId}`, {
+      state: {
+        from: location,
+      },
+    });
   };
 
   // Sync URL query parameters (e.g., navbar search or category links)
@@ -304,7 +265,7 @@ function ShopPage() {
   };
 
   // Sidebar filter content
-  const filterContent = (
+  const renderFilterContent = (idPrefix) => (
     <div className="space-y-7">
       {/* Brand Filter */}
       <section>
@@ -314,7 +275,7 @@ function ShopPage() {
 
         <div className="mt-4">
           <select
-            id="shop-brand-sidebar"
+            id={`${idPrefix}-shop-brand`}
             value={selectedBrand}
             onChange={(event) => handleBrandChange(event.target.value)}
             className="w-full rounded-lg border border-[#EAE4DC] bg-white px-3 py-3 text-sm text-[#171717] outline-none focus:border-[#F62440]"
@@ -341,14 +302,14 @@ function ShopPage() {
         <div className="mt-4 space-y-4">
           <div>
             <label
-              htmlFor="min-price"
+              htmlFor={`${idPrefix}-min-price`}
               className="mb-2 block text-sm text-[#686868]"
             >
               Minimum Price (₹)
             </label>
 
             <input
-              id="min-price"
+              id={`${idPrefix}-min-price`}
               type="number"
               min="0"
               step="any"
@@ -364,14 +325,14 @@ function ShopPage() {
 
           <div>
             <label
-              htmlFor="max-price"
+              htmlFor={`${idPrefix}-max-price`}
               className="mb-2 block text-sm text-[#686868]"
             >
               Maximum Price (₹)
             </label>
 
             <input
-              id="max-price"
+              id={`${idPrefix}-max-price`}
               type="number"
               min="0"
               step="any"
@@ -477,16 +438,6 @@ function ShopPage() {
         <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_260px]">
           {/* Products Section */}
           <section className="min-w-0">
-            {/* Wishlist Action Error */}
-            {wishlistError && (
-              <div
-                role="alert"
-                className="mb-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600"
-              >
-                {wishlistError}
-              </div>
-            )}
-
             {/* Product Count, Sort and Mobile Filter */}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -569,103 +520,102 @@ function ShopPage() {
             {/* Product Grid - 3 Columns */}
             {!loading && !error && products.length > 0 && (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                {products.map((product) => (
-                  <article
-                    key={product.id}
-                    className="overflow-hidden rounded-xl border border-[#EAE4DC] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-md"
-                  >
-                    <div className="relative aspect-square overflow-hidden bg-[#F3EEE7]">
-                      <Link
-                        to={`/shop/${product.id}`}
-                        className="block h-full w-full"
-                      >
-                        {product.primary_image && (
-                          <img
-                            src={product.primary_image}
-                            alt={product.name}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition duration-300 hover:scale-105"
-                          />
-                        )}
-                      </Link>
+                {products.map((product) => {
+                  const isProductInWishlist = wishlistItems.some(
+                    (item) =>
+                      Number(item.product_variant?.product?.id) ===
+                      Number(product.id),
+                  );
 
-                      {user?.role !== "admin" && (
-                        <button
-                          type="button"
-                          onClick={() => handleWishlistToggle(product.id)}
-                          disabled={authLoading || isMutating}
-                          aria-label={
-                            isInWishlist(product.id)
-                              ? "Remove from wishlist"
-                              : "Add to wishlist"
-                          }
-                          aria-pressed={isInWishlist(product.id)}
-                          title={
-                            isInWishlist(product.id)
-                              ? "Remove from wishlist"
-                              : "Add to wishlist"
-                          }
-                          className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60"
+                  return (
+                    <article
+                      key={product.id}
+                      className="overflow-hidden rounded-xl border border-[#EAE4DC] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-md"
+                    >
+                      <div className="relative aspect-square overflow-hidden bg-[#F3EEE7]">
+                        <Link
+                          to={`/shop/${product.id}`}
+                          className="block h-full w-full"
                         >
-                          <Heart
-                            size={19}
-                            className={
-                              isInWishlist(product.id)
-                                ? "fill-[#F62440] text-[#F62440]"
-                                : "text-[#171717]"
-                            }
-                          />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="p-4">
-                      <h3 className="font-heading text-base font-semibold text-[#171717]">
-                        {product.name}
-                      </h3>
-
-                      {Number(product.review_count || 0) > 0 &&
-                        product.average_rating !== null && (
-                          <div className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-[#171717]">
-                            <Star
-                              size={13}
-                              className="fill-[#F59E0B] text-[#F59E0B]"
+                          {product.primary_image && (
+                            <img
+                              src={product.primary_image}
+                              alt={product.name}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition duration-300 hover:scale-105"
                             />
-                            <span>
-                              {Number(product.average_rating).toFixed(2)}
-                            </span>
-                            <span className="font-normal text-[#686868]">
-                              ({product.review_count})
-                            </span>
-                          </div>
-                        )}
+                          )}
+                        </Link>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <p className="text-base font-bold text-[#171717]">
-                          ₹{Number(product.price).toLocaleString("en-IN")}
-                        </p>
-                        {(() => {
-                          const pct = getDiscountPercentage(
-                            product.price,
-                            product.compare_at_price,
-                          );
-                          return pct ? (
-                            <span className="rounded-full bg-[#FFF0F1] px-2 py-0.5 text-[10px] font-bold text-[#F62440]">
-                              {pct}% OFF
-                            </span>
-                          ) : null;
-                        })()}
+                        {user?.role !== "admin" && (
+                          <button
+                            type="button"
+                            onClick={() => handleWishlistSelection(product.id)}
+                            aria-label="Choose size and colour to manage wishlist"
+                            aria-pressed={isProductInWishlist}
+                            title="Choose size and colour to add to wishlist"
+                            className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-105"
+                          >
+                            <Heart
+                              size={19}
+                              className={
+                                isProductInWishlist
+                                  ? "fill-[#F62440] text-[#F62440]"
+                                  : "text-[#171717]"
+                              }
+                            />
+                          </button>
+                        )}
                       </div>
 
-                      <Link
-                        to={`/shop/${product.id}`}
-                        className="mt-4 block rounded-lg bg-[#F62440] px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#D91D36]"
-                      >
-                        View Details
-                      </Link>
-                    </div>
-                  </article>
-                ))}
+                      <div className="p-4">
+                        <h3 className="font-heading text-base font-semibold text-[#171717]">
+                          {product.name}
+                        </h3>
+
+                        {Number(product.review_count || 0) > 0 &&
+                          product.average_rating !== null && (
+                            <div className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-[#171717]">
+                              <Star
+                                size={13}
+                                className="fill-[#F59E0B] text-[#F59E0B]"
+                              />
+                              <span>
+                                {Number(product.average_rating).toFixed(2)}
+                              </span>
+                              <span className="font-normal text-[#686868]">
+                                ({product.review_count})
+                              </span>
+                            </div>
+                          )}
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <p className="text-base font-bold text-[#171717]">
+                            ₹{Number(product.price).toLocaleString("en-IN")}
+                          </p>
+                          {(() => {
+                            const pct = getDiscountPercentage(
+                              product.price,
+                              product.compare_at_price,
+                            );
+                            return pct ? (
+                              <span className="rounded-full bg-[#FFF0F1] px-2 py-0.5 text-[10px] font-bold text-[#F62440]">
+                                {pct}% OFF
+                              </span>
+                            ) : null;
+                          })()}
+                        </div>
+
+                        <Link
+                          to={`/shop/${product.id}`}
+                          className="mt-4 block rounded-lg bg-[#F62440] px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#D91D36]"
+                        >
+                          View Details
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
 
@@ -705,7 +655,7 @@ function ShopPage() {
               </h2>
             </div>
 
-            {filterContent}
+            {renderFilterContent("desktop")}
           </aside>
         </div>
       </main>
@@ -738,7 +688,7 @@ function ShopPage() {
               </button>
             </div>
 
-            {filterContent}
+            {renderFilterContent("mobile")}
           </div>
         </div>
       )}

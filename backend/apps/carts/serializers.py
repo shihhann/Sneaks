@@ -241,7 +241,11 @@ class CartItemSerializer(serializers.ModelSerializer):
         if product.is_deleted or not product.is_active:
             return "This product is currently unavailable."
 
-        if not product.brand.is_active or not product.category.is_active:
+        if (
+            not product.brand.is_active
+            or not product.category.is_active
+            or product.category.is_deleted
+        ):
             return "This product is currently unavailable."
 
         if not variant.is_active:
@@ -275,11 +279,14 @@ class CartSerializer(serializers.ModelSerializer):
 
     def get_summary(self, cart):
         items = list(cart.items.all())
+        item_serializer = CartItemSerializer(context=self.context)
         total_items = sum(item.quantity for item in items)
+        available_items = [item for item in items if item_serializer._is_item_available(item)]
+        unavailable_items = len(items) - len(available_items)
         subtotal = sum(
             (
                 item.product_variant.product.price * item.quantity
-                for item in items
+                for item in available_items
             ),
             Decimal("0.00"),
         )
@@ -287,4 +294,5 @@ class CartSerializer(serializers.ModelSerializer):
         return {
             "total_items": total_items,
             "subtotal": subtotal,
+            "unavailable_items": unavailable_items,
         }

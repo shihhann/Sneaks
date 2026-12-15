@@ -510,3 +510,10 @@ class Phase3ProductExperienceTests(TestCase):
         spoofed = SimpleUploadedFile("fake.jpg", b"not-an-image", content_type="image/jpeg")
         with self.assertRaises(DRFValidationError):
             serializer.validate_image(spoofed)
+
+    def test_public_product_card_serializer_includes_category_name(self):
+        from .serializers import PublicProductCardSerializer
+
+        data = PublicProductCardSerializer(self.product).data
+        self.assertIn("category_name", data)
+        self.assertEqual(data["category_name"], self.category.name)

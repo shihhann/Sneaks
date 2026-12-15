@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useCallback,
@@ -79,8 +80,8 @@ export function WishlistProvider({ children }) {
     };
   }, [authLoading, isCustomer, refreshWishlist]);
 
-  // Add product to wishlist
-  const addProduct = async (productId) => {
+  // Add selected product variant to wishlist
+  const addVariant = async (variantId) => {
     if (!isCustomer) {
       throw new Error("Customer login is required.");
     }
@@ -89,12 +90,12 @@ export function WishlistProvider({ children }) {
       setIsMutating(true);
       setError("");
 
-      const data = await addToWishlist(productId);
+      const data = await addToWishlist(variantId);
       setWishlist(data);
 
       return data;
     } catch (err) {
-      setError("Unable to add this product to your wishlist.");
+      setError("Unable to add this variant to your wishlist.");
       throw err;
     } finally {
       setIsMutating(false);
@@ -116,18 +117,19 @@ export function WishlistProvider({ children }) {
 
       return data;
     } catch (err) {
-      setError("Unable to remove this product from your wishlist.");
+      setError("Unable to remove this item from your wishlist.");
       throw err;
     } finally {
       setIsMutating(false);
     }
   };
 
-  // Check whether a product is already in wishlist
-  const isInWishlist = (productId) => {
+  // Check whether an exact variant is already in wishlist
+  const isVariantInWishlist = (variantId) => {
     return Boolean(
       wishlist?.items?.some(
-        (item) => Number(item.product.id) === Number(productId),
+        (item) =>
+          Number(item.product_variant.id) === Number(variantId),
       ),
     );
   };
@@ -140,9 +142,9 @@ export function WishlistProvider({ children }) {
     error,
     isCustomer,
     refreshWishlist,
-    addProduct,
+    addVariant,
     removeItem,
-    isInWishlist,
+    isVariantInWishlist,
   };
 
   return (

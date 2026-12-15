@@ -68,8 +68,8 @@ function EditProfilePage() {
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      setImageError("Image size must be less than 2 MB.");
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError("Image size must be less than 5 MB.");
       event.target.value = "";
       return;
     }
@@ -215,7 +215,7 @@ function EditProfilePage() {
               )}
 
               <p className="mt-1 text-xs text-[#99918A]">
-                JPG, PNG or WEBP. Maximum 2 MB.
+                JPG, PNG or WEBP. Maximum 5 MB.
               </p>
             </div>
           </div>

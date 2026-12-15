@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 
 import CustomerNavbar from "../../components/customer/CustomerNavbar";
 import CustomerFooter from "../../components/customer/CustomerFooter";
@@ -10,7 +11,8 @@ import {
 } from "../../services/accountSettingsService";
 
 function AccountSettingsPage() {
-  const { user, refreshUser } = useAuth();
+  const navigate = useNavigate();
+  const { user, checkAuth, logout } = useAuth();
   const [formData, setFormData] = useState({
     current_password: "",
     new_password: "",
@@ -89,7 +91,7 @@ function AccountSettingsPage() {
       setEmailError("");
       setEmailSuccess("");
       const res = await confirmEmailChange(cleanedEmail, cleanedOtp);
-      await refreshUser?.();
+      await checkAuth();
       setEmailSuccess(res.message || "Email address updated successfully.");
       setEmailOtpSent(false);
       setEmailOtp("");
@@ -160,6 +162,16 @@ function AccountSettingsPage() {
         current_password: "",
         new_password: "",
         confirm_password: "",
+      });
+
+      await logout();
+      navigate("/login", {
+        replace: true,
+        state: {
+          message:
+            response.message ||
+            "Password changed successfully. Please log in again.",
+        },
       });
     } catch (error) {
       const responseData = error.response?.data;

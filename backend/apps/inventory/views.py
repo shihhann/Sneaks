@@ -158,10 +158,18 @@ class AdminStockAdjustmentView(APIView):
 
         try:
             with transaction.atomic():
-                variant = ProductVariant.objects.select_for_update().get(
-                    id=data["product_variant"].id,
-                    product__is_deleted=False,
-                )
+                try:
+                    variant = ProductVariant.objects.select_for_update().get(
+                        id=data["product_variant"].id,
+                        product__is_deleted=False,
+                    )
+                except ProductVariant.DoesNotExist as exc:
+                    raise ValidationError({
+                        "product_variant": (
+                            "Selected product variant is unavailable "
+                            "or has been deleted."
+                        )
+                    }) from exc
                 stock_before = variant.stock_quantity
                 quantity = data["quantity"]
                 if data["adjustment_type"] == "increase":

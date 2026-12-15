@@ -2053,3 +2053,49 @@ class ZeroAmountReturnCompletionTests(TestCase):
             process_return_refund(admin_user=self.admin, return_request_id=rr.id)
         self.assertEqual(Refund.objects.filter(return_request=rr).count(), 0)
         self.assertEqual(WalletTransaction.objects.filter(wallet__user=self.customer).count(), 0)
+
+    def test_customer_serializer_exposes_rejection_reason_only_when_rejected(self):
+        from .serializers import CustomerReturnRequestSerializer
+        from .services import (
+            approve_return_request,
+            create_return_request,
+            inspect_return_request,
+            mark_return_received,
+            reject_return_request,
+        )
+
+        rr = create_return_request(
+            user=self.customer,
+            order_item_id=self.order_item.id,
+            quantity=1,
+            reason_category=ReturnRequest.ReasonCategory.SIZE_FIT,
+            reason="Too tight",
+        )
+        self.assertEqual(CustomerReturnRequestSerializer(rr).data["rejection_reason"], "")
+
+        rr_rejected = reject_return_request(
+            admin_user=self.admin,
+            return_request_id=rr.id,
+            rejection_reason="Return window expired for tagless item",
+        )
+        self.assertEqual(
+            CustomerReturnRequestSerializer(rr_rejected).data["rejection_reason"],
+            "Return window expired for tagless item",
+        )
+
+        rr2 = create_return_request(
+            user=self.customer,
+            order_item_id=self.order_item.id,
+            quantity=1,
+            reason_category=ReturnRequest.ReasonCategory.SIZE_FIT,
+            reason="Sole issue",
+        )
+        rr2 = approve_return_request(admin_user=self.admin, return_request_id=rr2.id)
+        rr2 = mark_return_received(return_request_id=rr2.id)
+        rr2 = inspect_return_request(
+            admin_user=self.admin,
+            return_request_id=rr2.id,
+            inspection_status=ReturnRequest.InspectionStatus.RESTOCKABLE,
+            inspection_notes="Internal admin inspection note",
+        )
+        self.assertEqual(CustomerReturnRequestSerializer(rr2).data["rejection_reason"], "")

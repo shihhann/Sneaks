@@ -38,6 +38,13 @@ class CouponSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def validate_usage_limit(self, value):
+        if value is not None and value < 1:
+            raise serializers.ValidationError(
+                "Usage limit must be at least 1."
+            )
+        return value
+
     def validate_code(self, value):
         code = value.strip().upper()
 

@@ -10,7 +10,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsCustomerRole
-from apps.products.models import Product
+from apps.products.models import ProductVariant
+
 from .models import Wishlist, WishlistItem
 from .serializers import WishlistSerializer
 
@@ -28,11 +29,12 @@ def get_wishlist_queryset():
         Prefetch(
             "items",
             queryset=WishlistItem.objects.select_related(
-                "product",
-                "product__brand",
-                "product__category",
+                "product_variant",
+                "product_variant__product",
+                "product_variant__product__brand",
+                "product_variant__product__category",
             ).prefetch_related(
-                "product__images",
+                "product_variant__product__images",
             ).order_by("-created_at"),
         )
     )
@@ -64,7 +66,7 @@ def validate_product_availability(product):
         or product.category.is_deleted
     ):
         raise ValidationError({
-            "product_id": "This product is currently unavailable."
+            "variant_id": "This product is currently unavailable."
         })
 
 
@@ -92,23 +94,23 @@ class WishlistItemListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsCustomerRole]
 
     def post(self, request):
-        product_id = request.data.get("product_id")
+        variant_id = request.data.get("variant_id")
 
-        if product_id is None:
+        if variant_id is None:
             raise ValidationError({
-                "product_id": "This field is required."
+                "variant_id": "This field is required."
             })
 
         try:
-            product_id = int(product_id)
+            variant_id = int(variant_id)
         except (TypeError, ValueError):
             raise ValidationError({
-                "product_id": "Enter a valid product ID."
+                "variant_id": "Enter a valid variant ID."
             })
 
-        if product_id <= 0:
+        if variant_id <= 0:
             raise ValidationError({
-                "product_id": "Enter a valid product ID."
+                "variant_id": "Enter a valid variant ID."
             })
 
         with transaction.atomic():
@@ -121,19 +123,24 @@ class WishlistItemListCreateView(APIView):
                 user=request.user,
             )
 
-            product = get_object_or_404(
-                Product.objects.select_for_update().select_related(
-                    "brand",
-                    "category",
+            variant = get_object_or_404(
+                ProductVariant.objects.select_for_update().select_related(
+                    "product__brand",
+                    "product__category",
                 ),
-                id=product_id,
+                id=variant_id,
             )
 
-            validate_product_availability(product)
+            if not variant.is_active:
+                raise ValidationError({
+                    "variant_id": "This variant is currently unavailable."
+                })
+
+            validate_product_availability(variant.product)
 
             wishlist_item, created = WishlistItem.objects.get_or_create(
                 wishlist=wishlist,
-                product=product,
+                product_variant=variant,
             )
 
         wishlist = get_object_or_404(

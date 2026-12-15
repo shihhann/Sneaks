@@ -751,6 +751,10 @@ class PublicProductCardSerializer(ProductRatingMixin, serializers.ModelSerialize
         source="brand.name",
         read_only=True,
     )
+    category_name = serializers.CharField(
+        source="category.name",
+        read_only=True,
+    )
 
     primary_image = serializers.SerializerMethodField()
 
@@ -760,6 +764,7 @@ class PublicProductCardSerializer(ProductRatingMixin, serializers.ModelSerialize
             "id",
             "name",
             "brand_name",
+            "category_name",
             "price",
             "compare_at_price",
             "primary_image",

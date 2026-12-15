@@ -191,9 +191,9 @@ function EmailOTPPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (isSubmitting || isEmailVerified) return;
+    if (isSubmitting) return;
 
-    if (otpExpirySeconds <= 0) {
+    if (!isEmailVerified && otpExpirySeconds <= 0) {
       setError("OTP has expired. Please request a new verification code.");
       return;
     }
@@ -319,13 +319,13 @@ function EmailOTPPage() {
           {/* Verify Button */}
           <button
             type="submit"
-            disabled={isSubmitting || isEmailVerified || otpExpirySeconds <= 0}
+            disabled={isSubmitting || (!isEmailVerified && otpExpirySeconds <= 0)}
             className="mx-auto mt-[33px] flex h-[49px] w-full max-w-[410px] items-center justify-center rounded-[8px] bg-[var(--color-primary)] text-[14px] font-semibold tracking-wide text-white transition-colors hover:bg-[#df1f38] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting
               ? "Please wait..."
               : isEmailVerified
-                ? "Email Verified"
+                ? "Complete Registration"
                 : "Verify OTP"}
           </button>
         </form>
@@ -367,6 +367,7 @@ function EmailOTPPage() {
         <div className="mt-[27px] text-center">
           <Link
             to="/signup"
+            state={{ signupData }}
             className="text-[13px] font-semibold text-[var(--color-text-primary)] hover:underline"
           >
             ← Back to Signup

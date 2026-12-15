@@ -43,6 +43,7 @@ class CustomerReturnRequestSerializer(serializers.ModelSerializer):
         source="order_item.color",
         read_only=True,
     )
+    rejection_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = ReturnRequest
@@ -61,12 +62,18 @@ class CustomerReturnRequestSerializer(serializers.ModelSerializer):
             "reason",
             "status",
             "inspection_status",
+            "rejection_reason",
             "refund_amount",
             "received_at",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
+
+    def get_rejection_reason(self, obj):
+        if obj.status == ReturnRequest.Status.REJECTED:
+            return obj.inspection_notes
+        return ""
 
 
 class AdminReturnRejectSerializer(serializers.Serializer):

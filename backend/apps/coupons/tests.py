@@ -60,3 +60,41 @@ class CustomerCouponValidationThrottleTests(APITestCase):
             REMOTE_ADDR="10.0.6.1",
         )
         self.assertEqual(res2.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+
+class CouponValidationTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="cpnadmin1",
+            email="cpnadmin1@example.com",
+            password="TestPassword123!",
+            role=User.Role.ADMIN,
+        )
+        self.client.force_authenticate(user=self.admin)
+
+    def test_coupon_usage_limit_validation_rejects_zero_and_negative(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        now = timezone.now()
+        payload = {
+            "code": "ZERO10",
+            "discount_type": "fixed",
+            "discount_value": "100.00",
+            "minimum_order_amount": "500.00",
+            "start_at": now.isoformat(),
+            "expires_at": (now + timedelta(days=5)).isoformat(),
+            "usage_limit": 0,
+            "is_active": True,
+        }
+        res_zero = self.client.post("/api/admin/coupons/", payload, format="json")
+        self.assertEqual(res_zero.status_code, status.HTTP_400_BAD_REQUEST)
+
+        payload["usage_limit"] = -1
+        res_neg = self.client.post("/api/admin/coupons/", payload, format="json")
+        self.assertEqual(res_neg.status_code, status.HTTP_400_BAD_REQUEST)
+
+        payload["usage_limit"] = 5
+        res_ok = self.client.post("/api/admin/coupons/", payload, format="json")
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)

@@ -665,3 +665,25 @@ class WalletAPITests(APITestCase):
         # GET did not mutate balance or ledger
         self.assertEqual(get_wallet_balance(user=self.user), Decimal("120.00"))
         self.assertEqual(WalletTransaction.objects.filter(wallet__user=self.user).count(), 12)
+
+
+class WalletAdminProtectionTests(TestCase):
+    def test_wallet_admin_makes_balance_readonly_without_blocking_wallet_admin(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.test import RequestFactory
+        from .admin import WalletAdmin
+        from .models import Wallet
+
+        admin_user = User.objects.create_superuser(
+            username="walletadmin",
+            email="walletadmin@example.com",
+            password="Password123!",
+        )
+        wallet = Wallet.objects.create(user=admin_user)
+        request = RequestFactory().get("/admin/wallets/wallet/")
+        request.user = admin_user
+        model_admin = WalletAdmin(Wallet, AdminSite())
+
+        self.assertIn("balance", model_admin.get_readonly_fields(request))
+        self.assertIn("balance", model_admin.get_readonly_fields(request, obj=wallet))
+        self.assertIn("user", model_admin.get_readonly_fields(request, obj=wallet))

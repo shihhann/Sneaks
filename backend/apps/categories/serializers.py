@@ -86,9 +86,29 @@ class CategorySerializer(serializers.ModelSerializer):
         return value
 
     def validate_image(self, image):
-        if image and image.size > 5 * 1024 * 1024:
+        if not image:
+            return image
+
+        if image.size > 5 * 1024 * 1024:
             raise serializers.ValidationError(
                 "Category image size cannot exceed 5 MB."
+            )
+
+        from PIL import Image, UnidentifiedImageError
+
+        try:
+            image.seek(0)
+            with Image.open(image) as img:
+                img.verify()
+                img_format = (img.format or "").upper()
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
+            raise serializers.ValidationError("Upload a valid image file.")
+        finally:
+            image.seek(0)
+
+        if img_format not in {"JPEG", "PNG", "WEBP"}:
+            raise serializers.ValidationError(
+                "Unsupported image format. Allowed formats: JPEG, PNG, WEBP."
             )
 
         return image
