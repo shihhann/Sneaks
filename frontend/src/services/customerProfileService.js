@@ -9,6 +9,8 @@ const getMyProfile = async () => {
 const updateMyProfile = async ({
   first_name,
   last_name,
+  username,
+  phone_number,
   profile_image,
   remove_profile_image = false,
 }) => {
@@ -20,6 +22,14 @@ const updateMyProfile = async ({
 
   if (last_name !== undefined) {
     formData.append("last_name", last_name);
+  }
+
+  if (username !== undefined) {
+    formData.append("username", username);
+  }
+
+  if (phone_number !== undefined) {
+    formData.append("phone_number", phone_number ?? "");
   }
 
   if (profile_image instanceof File) {

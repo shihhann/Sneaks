@@ -488,3 +488,54 @@ class CustomerValidationAndRoleBoundaryTests(APITestCase):
             self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN, msg=endpoint)
         res_pay = self.client.post("/api/payments/create/", {"order_id": 1}, format="json")
         self.assertEqual(res_pay.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_profile_username_edit_validation_and_multipart_phone_save(self):
+        google_user = User.objects.create_user(
+            username="google_109876543210987654321",
+            email="googlecust@example.com",
+            password=None,
+            first_name="Google",
+            last_name="User",
+            email_verified=True,
+        )
+        self.client.force_authenticate(user=google_user)
+
+        # Update username + phone_number via multipart/form-data (matching FormData)
+        res_ok = self.client.patch(
+            "/api/customer/profile/",
+            {
+                "first_name": "Google",
+                "last_name": "User",
+                "username": "Arun_Sneaks",
+                "phone_number": "9876543210",
+            },
+            format="multipart",
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_ok.data["username"], "arun_sneaks")
+        self.assertEqual(res_ok.data["phone_number"], "9876543210")
+
+        # GET returns persisted values
+        res_get = self.client.get("/api/customer/profile/")
+        self.assertEqual(res_get.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_get.data["username"], "arun_sneaks")
+        self.assertEqual(res_get.data["phone_number"], "9876543210")
+
+        # Invalid & duplicate usernames rejected
+        for bad_username in ["1bad", "ab", "bad__name", "bad name", "<script>", "CUSTVAL1"]:
+            res_bad = self.client.patch(
+                "/api/customer/profile/",
+                {"username": bad_username},
+                format="multipart",
+            )
+            self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST, msg=bad_username)
+
+        # Clearing phone_number via empty multipart string stores None cleanly
+        res_clear = self.client.patch(
+            "/api/customer/profile/",
+            {"phone_number": ""},
+            format="multipart",
+        )
+        self.assertEqual(res_clear.status_code, status.HTTP_200_OK)
+        google_user.refresh_from_db()
+        self.assertIsNone(google_user.phone_number)

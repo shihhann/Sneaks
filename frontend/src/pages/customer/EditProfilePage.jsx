@@ -20,11 +20,12 @@ import {
   normalizeWhitespace,
   validateHumanName,
   validatePhoneNumber,
+  validateUsernameValue,
 } from "../../utils/validation";
 
 function EditProfilePage() {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { logout, checkAuth } = useAuth();
 
   const {
     profile,
@@ -37,6 +38,7 @@ function EditProfilePage() {
 
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [username, setUsername] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
   const [imageError, setImageError] = useState("");
   const [formError, setFormError] = useState("");
@@ -45,7 +47,8 @@ function EditProfilePage() {
   useEffect(() => {
     setFullName(profile.fullName || "");
     setPhoneNumber(profile.phoneNumber || "");
-  }, [profile.fullName, profile.phoneNumber]);
+    setUsername(profile.username || "");
+  }, [profile.fullName, profile.phoneNumber, profile.username]);
 
   const menuItems = [
     { label: "My Profile", icon: UserRound, path: "/profile", active: true },
@@ -118,6 +121,11 @@ function EditProfilePage() {
       nextErrors.phoneNumber = phoneError;
     }
 
+    const usernameError = validateUsernameValue(username);
+    if (usernameError) {
+      nextErrors.username = usernameError;
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       setFormError(Object.values(nextErrors)[0]);
@@ -143,7 +151,9 @@ function EditProfilePage() {
         firstName,
         lastName,
         phoneNumber: phoneNumber.trim() || null,
+        username: username.trim().toLowerCase(),
       });
+      await checkAuth();
 
       navigate("/profile");
     } catch (error) {
@@ -156,6 +166,9 @@ function EditProfilePage() {
       if (responseData?.phone_number?.[0]) {
         serverFieldErrors.phoneNumber = responseData.phone_number[0];
       }
+      if (responseData?.username?.[0]) {
+        serverFieldErrors.username = responseData.username[0];
+      }
       if (Object.keys(serverFieldErrors).length > 0) {
         setFieldErrors(serverFieldErrors);
       }
@@ -164,6 +177,7 @@ function EditProfilePage() {
         responseData?.first_name?.[0] ||
         responseData?.last_name?.[0] ||
         responseData?.phone_number?.[0] ||
+        responseData?.username?.[0] ||
         responseData?.profile_image?.[0] ||
         responseData?.detail ||
         responseData?.non_field_errors?.[0] ||
@@ -358,9 +372,15 @@ function EditProfilePage() {
                   <FormField
                     label="Username"
                     name="username"
-                    value={profile.username}
+                    value={username}
+                    onChange={(event) => {
+                      setUsername(event.target.value);
+                      setFieldErrors((prev) => ({ ...prev, username: "" }));
+                      setFormError("");
+                    }}
                     autoComplete="username"
-                    readOnly
+                    maxLength={30}
+                    error={fieldErrors.username}
                   />
                 </div>
 

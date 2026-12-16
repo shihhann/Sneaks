@@ -115,7 +115,7 @@ export function CustomerProfileProvider({ children }) {
   );
 
   const saveProfile = useCallback(
-    async ({ firstName, lastName, phoneNumber }) => {
+    async ({ firstName, lastName, phoneNumber, username }) => {
       const payload = {
         first_name: firstName,
         last_name: lastName,
@@ -124,6 +124,9 @@ export function CustomerProfileProvider({ children }) {
       };
       if (phoneNumber !== undefined) {
         payload.phone_number = phoneNumber;
+      }
+      if (username !== undefined) {
+        payload.username = username;
       }
 
       const data = await customerProfileService.updateMyProfile(payload);

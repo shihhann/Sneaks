@@ -3,6 +3,7 @@ from PIL import Image, UnidentifiedImageError
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import RegexValidator
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
@@ -34,7 +35,19 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
     )
     username = serializers.CharField(
         source="user.username",
-        read_only=True,
+        required=False,
+        min_length=3,
+        max_length=30,
+        validators=[
+            RegexValidator(
+                regex=r"^(?!.*__)[A-Za-z][A-Za-z0-9_]*$",
+                message=(
+                    "Username must start with a letter and contain only "
+                    "letters, numbers, and underscores. "
+                    "Consecutive underscores are not allowed."
+                ),
+            )
+        ],
     )
     email = serializers.EmailField(
         source="user.email",
@@ -80,9 +93,7 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
-            "username",
             "email",
-            "phone_number",
             "email_verified",
             "phone_verified",
             "created_at",
@@ -158,6 +169,15 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.messages[0])
 
+    def validate_username(self, value):
+        username = value.strip().lower()
+        queryset = User.objects.filter(username__iexact=username)
+        if self.instance:
+            queryset = queryset.exclude(pk=self.instance.user_id)
+        if queryset.exists():
+            raise serializers.ValidationError("This username is already taken.")
+        return username
+
     def validate_phone_number(self, value):
         if value is None:
             return None
@@ -197,14 +217,20 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         if "phone_number" in user_data and user_data["phone_number"] != old_phone:
             user.phone_verified = False
 
-        if user_data:
-            user.save()
+        try:
+            with transaction.atomic():
+                if user_data:
+                    user.save()
 
-        if remove_image and instance.profile_image:
-            instance.profile_image.delete(save=False)
-            instance.profile_image = None
+                if remove_image and instance.profile_image:
+                    instance.profile_image.delete(save=False)
+                    instance.profile_image = None
 
-        return super().update(instance, validated_data)
+                return super().update(instance, validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                "A customer with this username or phone number already exists."
+            ) from exc
 
 
 
