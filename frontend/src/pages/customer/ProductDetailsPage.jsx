@@ -501,7 +501,9 @@ function ProductDetailsPage() {
                   quantity={quantity}
                   onQuantityChange={handleQuantityChange}
                   maxQuantity={
-                    canSelectQuantity ? selectedVariant.available_stock : 1
+                    canSelectQuantity
+                      ? Math.min(selectedVariant.available_stock, MAX_CART_ITEM_QUANTITY)
+                      : 1
                   }
                 />
 

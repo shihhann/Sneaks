@@ -156,9 +156,29 @@ function AdminCustomerDetailsPage() {
 
     if (editLoading) return;
 
-    setEditLoading(true);
     setEditError("");
     setEditSuccess("");
+
+    const {
+      validateEmailAddress,
+      validateHumanName,
+      validatePhoneNumber,
+      validateUsernameValue,
+    } = await import("../../utils/validation");
+
+    const validationError =
+      validateHumanName(editForm.first_name, { label: "First name", minLength: 2, maxLength: 150, required: true }) ||
+      validateHumanName(editForm.last_name, { label: "Last name", minLength: 2, maxLength: 150, required: false }) ||
+      validateUsernameValue(editForm.username) ||
+      validateEmailAddress(editForm.email) ||
+      validatePhoneNumber(editForm.phone_number, { required: false });
+
+    if (validationError) {
+      setEditError(validationError);
+      return;
+    }
+
+    setEditLoading(true);
 
     try {
       const updatedCustomer = await updateAdminCustomer(customer.id, editForm);
@@ -467,8 +487,8 @@ function AdminCustomerDetailsPage() {
                     type={field.type || "text"}
                     value={editForm[field.name]}
                     onChange={handleEditChange}
-                    required={field.name !== "phone_number"}
-                    maxLength={field.name === "username" ? 150 : 254}
+                    required={field.name !== "phone_number" && field.name !== "last_name"}
+                    maxLength={field.name === "username" ? 30 : 254}
                     disabled={editLoading}
                     className="w-full rounded-xl border border-[#EAE4DC] bg-[#FFFAF3] px-4 py-3 text-sm text-[#171717] outline-none transition placeholder:text-[#A69A93] focus:border-[#F62440] focus:ring-2 focus:ring-[#F62440]/10 disabled:opacity-60"
                   />

@@ -1,4 +1,5 @@
 
+from django.db import IntegrityError
 from rest_framework import serializers
 
 from .models import Category
@@ -130,7 +131,12 @@ class CategorySerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data.pop("remove_image", False)
 
-        return super().create(validated_data)
+        try:
+            return super().create(validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                "A category with this name or slug already exists."
+            ) from exc
 
     def update(self, instance, validated_data):
         remove_image = validated_data.pop(
@@ -144,10 +150,15 @@ class CategorySerializer(serializers.ModelSerializer):
         if remove_image:
             instance.image = None
 
-        updated_instance = super().update(
-            instance,
-            validated_data,
-        )
+        try:
+            updated_instance = super().update(
+                instance,
+                validated_data,
+            )
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                "A category with this name or slug already exists."
+            ) from exc
 
         if (
             old_image

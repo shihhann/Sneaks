@@ -12,6 +12,7 @@ from .views import (
     ForgotPasswordView,
     ResetPasswordView,
     ChangePasswordView,
+    CheckUsernameAvailabilityView,
     RequestEmailChangeOTPView,
     ConfirmEmailChangeView,
 
@@ -26,6 +27,7 @@ from .views import (
 
 urlpatterns = [
     path('csrf/', CSRFCookieView.as_view(), name="csrf-cookie"),
+    path('check-username/', CheckUsernameAvailabilityView.as_view(), name='check-username'),
     path('send-otp/', SendEmailOTPView.as_view(), name="send-email-otp"),
     path('verify-otp/', VerifyEmailOTPView.as_view(), name="verify-email-otp"),
     path('register/', UserRegistrationView.as_view(), name="user-registration"),

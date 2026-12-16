@@ -61,6 +61,7 @@ def empty_cart_response():
         "summary": {
             "total_items": 0,
             "subtotal": "0.00",
+            "unavailable_items": 0,
         },
     }
 

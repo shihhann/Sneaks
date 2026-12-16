@@ -13,6 +13,7 @@ function EmailOTPPage() {
 
   const email = location.state?.email;
   const signupData = location.state?.signupData;
+  const otpSentAt = location.state?.otpSentAt;
   const notice =
     location.state?.notice ||
     "If this email is eligible, a verification OTP will be sent.";
@@ -28,27 +29,51 @@ function EmailOTPPage() {
 
   const inputRefs = useRef([]);
   const expiresAtRef = useRef(null);
+  const cooldownUntilRef = useRef(null);
 
   useEffect(() => {
     if (!email || !signupData) return;
     const storageKey = `sneaks_otp_expiry_${email}`;
-    const stored = Number(sessionStorage.getItem(storageKey));
-    if (Number.isFinite(stored) && stored > Date.now()) {
-      expiresAtRef.current = stored;
-    } else {
-      expiresAtRef.current = Date.now() + 300_000;
+    const cooldownKey = `sneaks_otp_cooldown_${email}`;
+    const sentKey = `sneaks_otp_sent_at_${email}`;
+
+    const prevSentAt = Number(sessionStorage.getItem(sentKey));
+    const isNewSend = Boolean(otpSentAt && otpSentAt !== prevSentAt);
+
+    if (isNewSend) {
+      expiresAtRef.current = otpSentAt + 300_000;
+      cooldownUntilRef.current = otpSentAt + 60_000;
+      sessionStorage.setItem(sentKey, String(otpSentAt));
       sessionStorage.setItem(storageKey, String(expiresAtRef.current));
+      sessionStorage.setItem(cooldownKey, String(cooldownUntilRef.current));
+    } else {
+      const storedExpiry = Number(sessionStorage.getItem(storageKey));
+      if (Number.isFinite(storedExpiry) && storedExpiry > Date.now()) {
+        expiresAtRef.current = storedExpiry;
+      } else {
+        expiresAtRef.current = Date.now() + 300_000;
+        sessionStorage.setItem(storageKey, String(expiresAtRef.current));
+      }
+
+      const storedCooldown = Number(sessionStorage.getItem(cooldownKey));
+      if (Number.isFinite(storedCooldown) && storedCooldown > Date.now()) {
+        cooldownUntilRef.current = storedCooldown;
+      } else {
+        cooldownUntilRef.current = Date.now() + 60_000;
+        sessionStorage.setItem(cooldownKey, String(cooldownUntilRef.current));
+      }
     }
 
     const updateTimers = () => {
-      const remaining = Math.max(0, Math.ceil((expiresAtRef.current - Date.now()) / 1000));
-      setOtpExpirySeconds(remaining);
-      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      const now = Date.now();
+      setOtpExpirySeconds(Math.max(0, Math.ceil((expiresAtRef.current - now) / 1000)));
+      setTimeLeft(Math.max(0, Math.ceil((cooldownUntilRef.current - now) / 1000)));
     };
 
+    updateTimers();
     const timer = setInterval(updateTimers, 1000);
     return () => clearInterval(timer);
-  }, [email, signupData]);
+  }, [email, signupData, otpSentAt]);
 
   // Redirect if signup data is unavailable
   if (!email || !signupData) {
@@ -172,9 +197,13 @@ function EmailOTPPage() {
 
       await sendEmailOTP(email);
 
-      const newExpiry = Date.now() + 300_000;
+      const now = Date.now();
+      const newExpiry = now + 300_000;
+      const newCooldown = now + 60_000;
       expiresAtRef.current = newExpiry;
+      cooldownUntilRef.current = newCooldown;
       sessionStorage.setItem(`sneaks_otp_expiry_${email}`, String(newExpiry));
+      sessionStorage.setItem(`sneaks_otp_cooldown_${email}`, String(newCooldown));
       setOtpExpirySeconds(300);
       setOtp(["", "", "", "", "", ""]);
       setTimeLeft(60);

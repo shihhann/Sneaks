@@ -27,6 +27,14 @@ import {
   verifyRazorpayPayment,
   reportRazorpayPaymentFailure,
 } from "../../services/paymentService";
+import {
+  normalizeWhitespace,
+  validateAddressLine,
+  validateHumanName,
+  validatePhoneNumber,
+  validatePlaceName,
+  validatePostalCode,
+} from "../../utils/validation";
 
 const formatPrice = (price) =>
   `₹${Number(price || 0).toLocaleString("en-IN", {
@@ -126,6 +134,7 @@ function CheckoutPage() {
     state: "",
     postal_code: "",
     country: "India",
+    address_type: "home",
     is_default: false,
   });
 
@@ -142,6 +151,7 @@ function CheckoutPage() {
       state: "",
       postal_code: "",
       country: "India",
+      address_type: "home",
       is_default: addresses.length === 0,
     });
     setAddressModalOpen(true);
@@ -160,6 +170,7 @@ function CheckoutPage() {
       state: address.state || "",
       postal_code: address.postal_code || "",
       country: address.country || "India",
+      address_type: address.address_type || "home",
       is_default: Boolean(address.is_default),
     });
     setAddressModalOpen(true);
@@ -168,13 +179,43 @@ function CheckoutPage() {
   const handleSaveAddress = async (e) => {
     e.preventDefault();
     if (savingAddress) return;
+    setAddressFormError("");
+
+    const validationError =
+      validateHumanName(addressForm.full_name, { label: "Full name", minLength: 2, maxLength: 150 }) ||
+      validatePhoneNumber(addressForm.phone_number, { required: true }) ||
+      validateAddressLine(addressForm.address_line_1, { label: "Address line 1", minLength: 3, maxLength: 255 }) ||
+      validateAddressLine(addressForm.address_line_2, { label: "Address line 2", minLength: 1, maxLength: 255, required: false }) ||
+      validateAddressLine(addressForm.landmark, { label: "Landmark", minLength: 2, maxLength: 150, required: false }) ||
+      validatePlaceName(addressForm.city, { label: "City", minLength: 2, maxLength: 100 }) ||
+      validatePlaceName(addressForm.state, { label: "State", minLength: 2, maxLength: 100 }) ||
+      validatePlaceName(addressForm.country, { label: "Country", minLength: 2, maxLength: 100 }) ||
+      validatePostalCode(addressForm.postal_code, addressForm.country);
+
+    if (validationError) {
+      setAddressFormError(validationError);
+      return;
+    }
+
+    const payload = {
+      ...addressForm,
+      full_name: normalizeWhitespace(addressForm.full_name),
+      phone_number: addressForm.phone_number.trim(),
+      address_line_1: normalizeWhitespace(addressForm.address_line_1),
+      address_line_2: normalizeWhitespace(addressForm.address_line_2),
+      landmark: normalizeWhitespace(addressForm.landmark),
+      city: normalizeWhitespace(addressForm.city),
+      state: normalizeWhitespace(addressForm.state),
+      country: normalizeWhitespace(addressForm.country),
+      postal_code: normalizeWhitespace(addressForm.postal_code),
+    };
+
     try {
       setSavingAddress(true);
-      setAddressFormError("");
 
       const saved = editingAddress
-        ? await addressService.updateAddress(editingAddress.id, addressForm)
-        : await addressService.createAddress(addressForm);
+        ? await addressService.updateAddress(editingAddress.id, payload)
+        : await addressService.createAddress(payload);
 
       const refreshed = await addressService.getAddresses();
       const list = Array.isArray(refreshed) ? refreshed : [];
@@ -570,6 +611,7 @@ function CheckoutPage() {
 
   // Place order
   const handlePlaceOrder = async () => {
+    if (placingOrder) return;
     if (!selectedAddressId) {
       setError("Please select a delivery address.");
       return;
@@ -713,12 +755,19 @@ function CheckoutPage() {
     } catch (err) {
       console.error("Checkout failed:", err);
 
-      setError(
-        getErrorMessage(
-          err,
-          "Unable to continue checkout. Please try again."
-        )
+      const errMsg = getErrorMessage(
+        err,
+        "Unable to continue checkout. Please try again."
       );
+      if (
+        err?.response?.data?.coupon_code ||
+        /coupon/i.test(errMsg)
+      ) {
+        setAppliedCoupon(null);
+        setCouponError(errMsg);
+      }
+
+      setError(errMsg);
     } finally {
       setPlacingOrder(false);
     }
@@ -1629,6 +1678,38 @@ function CheckoutPage() {
                   }
                   className="mt-1 h-10 w-full rounded-lg border border-[#EAE4DC] px-3 text-sm outline-none focus:border-[#F62440]"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#686868]">
+                  Country *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={addressForm.country}
+                  onChange={(e) =>
+                    setAddressForm((prev) => ({ ...prev, country: e.target.value }))
+                  }
+                  className="mt-1 h-10 w-full rounded-lg border border-[#EAE4DC] px-3 text-sm outline-none focus:border-[#F62440]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#686868]">
+                  Address Type
+                </label>
+                <select
+                  value={addressForm.address_type}
+                  onChange={(e) =>
+                    setAddressForm((prev) => ({ ...prev, address_type: e.target.value }))
+                  }
+                  className="mt-1 h-10 w-full rounded-lg border border-[#EAE4DC] bg-white px-3 text-sm outline-none focus:border-[#F62440]"
+                >
+                  <option value="home">Home</option>
+                  <option value="work">Work</option>
+                  <option value="other">Other</option>
+                </select>
               </div>
 
               <div className="sm:col-span-2">

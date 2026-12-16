@@ -16,6 +16,15 @@ import { Link } from "react-router";
 import CustomerNavbar from "../../components/customer/CustomerNavbar";
 import CustomerFooter from "../../components/customer/CustomerFooter";
 import addressService from "../../services/addressService";
+import {
+  formatPhoneDisplay,
+  normalizeWhitespace,
+  validateAddressLine,
+  validateHumanName,
+  validatePhoneNumber,
+  validatePlaceName,
+  validatePostalCode,
+} from "../../utils/validation";
 
 const initialFormData = {
   full_name: "",
@@ -112,30 +121,42 @@ function AddressBookPage() {
     event.preventDefault();
     setFormError("");
 
-    const requiredFields = [
-      "full_name",
-      "phone_number",
-      "address_line_1",
-      "city",
-      "state",
-      "postal_code",
-      "country",
-    ];
+    const errorMessage =
+      validateHumanName(formData.full_name, { label: "Full name", minLength: 2, maxLength: 150 }) ||
+      validatePhoneNumber(formData.phone_number, { required: true }) ||
+      validateAddressLine(formData.address_line_1, { label: "Address line 1", minLength: 3, maxLength: 255 }) ||
+      validateAddressLine(formData.address_line_2, { label: "Address line 2", minLength: 1, maxLength: 255, required: false }) ||
+      validateAddressLine(formData.landmark, { label: "Landmark", minLength: 2, maxLength: 150, required: false }) ||
+      validatePlaceName(formData.city, { label: "City", minLength: 2, maxLength: 100 }) ||
+      validatePlaceName(formData.state, { label: "State", minLength: 2, maxLength: 100 }) ||
+      validatePlaceName(formData.country, { label: "Country", minLength: 2, maxLength: 100 }) ||
+      validatePostalCode(formData.postal_code, formData.country);
 
-    for (const field of requiredFields) {
-      if (!formData[field].trim()) {
-        setFormError("Please fill in all required fields.");
-        return;
-      }
+    if (errorMessage) {
+      setFormError(errorMessage);
+      return;
     }
+
+    const payload = {
+      ...formData,
+      full_name: normalizeWhitespace(formData.full_name),
+      phone_number: formData.phone_number.trim(),
+      address_line_1: normalizeWhitespace(formData.address_line_1),
+      address_line_2: normalizeWhitespace(formData.address_line_2),
+      landmark: normalizeWhitespace(formData.landmark),
+      city: normalizeWhitespace(formData.city),
+      state: normalizeWhitespace(formData.state),
+      country: normalizeWhitespace(formData.country),
+      postal_code: normalizeWhitespace(formData.postal_code),
+    };
 
     try {
       setIsSaving(true);
 
       if (editingAddress) {
-        await addressService.updateAddress(editingAddress.id, formData);
+        await addressService.updateAddress(editingAddress.id, payload);
       } else {
-        await addressService.createAddress(formData);
+        await addressService.createAddress(payload);
       }
 
       setIsFormOpen(false);
@@ -332,7 +353,7 @@ function AddressBookPage() {
 
                       <p>{address.country}</p>
 
-                      <p>+{address.phone_number.replace(/^\+/, "")}</p>
+                      <p>{formatPhoneDisplay(address.phone_number)}</p>
                     </div>
                   </div>
 

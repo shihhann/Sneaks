@@ -86,7 +86,17 @@ function CategoryModal({ category, onClose, onSave, saving }) {
       return;
     }
 
-    if (!Number.isInteger(Number(displayOrder)) || Number(displayOrder) < 0) {
+    if (!/^[-a-zA-Z0-9_]+$/.test(slug.trim())) {
+      setError("Slug may only contain letters, numbers, hyphens, and underscores.");
+      return;
+    }
+
+    const displayOrderStr = String(displayOrder ?? "").trim();
+    if (
+      displayOrderStr === "" ||
+      !Number.isInteger(Number(displayOrderStr)) ||
+      Number(displayOrderStr) < 0
+    ) {
       setError("Display order must be a non-negative whole number.");
       return;
     }
@@ -248,6 +258,18 @@ function CategoryModal({ category, onClose, onSave, saving }) {
                   const selectedFile = event.target.files?.[0];
 
                   if (selectedFile) {
+                    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+                    if (!allowedTypes.includes(selectedFile.type)) {
+                      setError("Category image must be a JPEG, PNG, or WEBP file.");
+                      event.target.value = "";
+                      return;
+                    }
+                    if (selectedFile.size > 5 * 1024 * 1024) {
+                      setError("Category image size cannot exceed 5 MB.");
+                      event.target.value = "";
+                      return;
+                    }
+                    setError("");
                     setImage(selectedFile);
                     setRemoveImage(false);
                   }

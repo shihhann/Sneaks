@@ -28,6 +28,13 @@ export const sendEmailOTP = async (email) => {
   return response.data;
 };
 
+export const checkUsernameAvailability = async (username) => {
+  const response = await api.get("auth/check-username/", {
+    params: { username },
+  });
+  return response.data;
+};
+
 // Verify Email OTP
 export const verifyEmailOTP = async (email, otp) => {
   const response = await api.post("auth/verify-otp/", {

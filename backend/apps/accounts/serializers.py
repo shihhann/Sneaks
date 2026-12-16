@@ -1,9 +1,12 @@
 from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from django.core.validators import RegexValidator
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
+
+from .validators import validate_human_name, validate_phone_number
 
 
 from apps.customers.models import CustomerProfile
@@ -45,10 +48,14 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 
     password = serializers.CharField(
         write_only=True,
+        trim_whitespace=False,
         validators=[validate_password],
     )
 
-    confirm_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
 
     class Meta:
         model = User
@@ -61,11 +68,18 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         ]
 
     def validate_full_name(self, value):
-        parts = value.strip().split()
+        try:
+            cleaned = validate_human_name(
+                value,
+                field_label="Full name",
+                min_length=2,
+                max_length=301,
+                allow_blank=False,
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0])
 
-        if not parts:
-            raise serializers.ValidationError("Full name is required.")
-
+        parts = cleaned.split()
         first_name = parts[0]
         last_name = " ".join(parts[1:])
 
@@ -74,7 +88,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
                 "First name and last name must not exceed 150 characters each."
             )
 
-        return " ".join(parts)
+        return cleaned
 
     def validate_username(self, value):
         return value.strip().lower()
@@ -266,9 +280,13 @@ class ResetPasswordSerializer(serializers.Serializer):
     token = serializers.CharField()
     new_password = serializers.CharField(
         write_only=True,
+        trim_whitespace=False,
         validators=[validate_password],
     )
-    confirm_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
 
     def validate(self, attrs):
         if attrs["new_password"] != attrs["confirm_password"]:
@@ -387,6 +405,21 @@ class AdminUserDetailSerializer(serializers.ModelSerializer):
 # Admin Customer Update Serializer
 
 class AdminCustomerUpdateSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(
+        min_length=3,
+        max_length=30,
+        validators=[
+            RegexValidator(
+                regex=r"^(?!.*__)[A-Za-z][A-Za-z0-9_]*$",
+                message=(
+                    "Username must start with a letter and contain only "
+                    "letters, numbers, and underscores. "
+                    "Consecutive underscores are not allowed."
+                ),
+            )
+        ],
+    )
+
     class Meta:
         model = User
         fields = [
@@ -396,6 +429,30 @@ class AdminCustomerUpdateSerializer(serializers.ModelSerializer):
             "email",
             "phone_number",
         ]
+
+    def validate_first_name(self, value):
+        try:
+            return validate_human_name(
+                value,
+                field_label="First name",
+                min_length=2,
+                max_length=150,
+                allow_blank=False,
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0])
+
+    def validate_last_name(self, value):
+        try:
+            return validate_human_name(
+                value,
+                field_label="Last name",
+                min_length=2,
+                max_length=150,
+                allow_blank=True,
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0])
 
     def validate_username(self, value):
         username = value.strip().lower()
@@ -431,7 +488,11 @@ class AdminCustomerUpdateSerializer(serializers.ModelSerializer):
         if value is None:
             return None
 
-        phone = str(value).strip()
+        try:
+            phone = validate_phone_number(value, required=False)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0])
+
         if not phone:
             return None
 
@@ -471,6 +532,10 @@ class AdminCustomerUpdateSerializer(serializers.ModelSerializer):
 
 class EmailChangeOTPRequestSerializer(serializers.Serializer):
     new_email = serializers.EmailField()
+    current_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
 
     def validate_new_email(self, value):
         return value.strip().lower()
@@ -479,6 +544,10 @@ class EmailChangeOTPRequestSerializer(serializers.Serializer):
 class EmailChangeVerifySerializer(serializers.Serializer):
     new_email = serializers.EmailField()
     otp = serializers.CharField(min_length=6, max_length=6)
+    current_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
 
     def validate_new_email(self, value):
         return value.strip().lower()

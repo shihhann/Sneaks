@@ -94,16 +94,23 @@ class WishlistItemListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsCustomerRole]
 
     def post(self, request):
-        variant_id = request.data.get("variant_id")
+        raw_variant_id = request.data.get("variant_id")
 
-        if variant_id is None:
+        if raw_variant_id is None:
             raise ValidationError({
                 "variant_id": "This field is required."
             })
 
-        try:
-            variant_id = int(variant_id)
-        except (TypeError, ValueError):
+        if isinstance(raw_variant_id, (bool, float, dict, list)):
+            raise ValidationError({
+                "variant_id": "Enter a valid variant ID."
+            })
+
+        if isinstance(raw_variant_id, int):
+            variant_id = raw_variant_id
+        elif isinstance(raw_variant_id, str) and raw_variant_id.strip().isdigit():
+            variant_id = int(raw_variant_id.strip())
+        else:
             raise ValidationError({
                 "variant_id": "Enter a valid variant ID."
             })

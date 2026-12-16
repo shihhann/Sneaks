@@ -217,3 +217,11 @@ class CartMaxQuantityLimitTests(TestCase):
             res_cart.data["items"][0]["availability_message"],
             "This product is currently unavailable.",
         )
+
+    def test_empty_cart_summary_includes_unavailable_items_zero(self):
+        res = self.client.get("/api/cart/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            res.data["summary"],
+            {"total_items": 0, "subtotal": "0.00", "unavailable_items": 0},
+        )

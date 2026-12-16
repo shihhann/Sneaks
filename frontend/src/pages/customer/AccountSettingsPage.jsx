@@ -9,6 +9,7 @@ import {
   requestEmailChangeOTP,
   confirmEmailChange,
 } from "../../services/accountSettingsService";
+import { validateEmailAddress } from "../../utils/validation";
 
 function AccountSettingsPage() {
   const navigate = useNavigate();
@@ -25,6 +26,7 @@ function AccountSettingsPage() {
 
   // Changed Email Verification state
   const [newEmail, setNewEmail] = useState("");
+  const [emailCurrentPassword, setEmailCurrentPassword] = useState("");
   const [emailOtp, setEmailOtp] = useState("");
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailCooldown, setEmailCooldown] = useState(0);
@@ -48,8 +50,14 @@ function AccountSettingsPage() {
     if (emailSending || emailCooldown > 0) return;
 
     const cleaned = newEmail.trim().toLowerCase();
-    if (!cleaned || !cleaned.includes("@")) {
-      setEmailError("Please enter a valid new email address.");
+    const emailValidationError = validateEmailAddress(cleaned);
+    if (emailValidationError) {
+      setEmailError(emailValidationError);
+      return;
+    }
+
+    if (!emailCurrentPassword) {
+      setEmailError("Please enter your current password to verify your identity.");
       return;
     }
 
@@ -57,7 +65,7 @@ function AccountSettingsPage() {
       setEmailSending(true);
       setEmailError("");
       setEmailSuccess("");
-      const res = await requestEmailChangeOTP(cleaned);
+      const res = await requestEmailChangeOTP(cleaned, emailCurrentPassword);
       setEmailOtpSent(true);
       setEmailCooldown(60);
       setEmailExpiry(300);
@@ -66,7 +74,8 @@ function AccountSettingsPage() {
     } catch (err) {
       const data = err.response?.data;
       setEmailError(
-        data?.new_email?.[0] ||
+        data?.current_password?.[0] ||
+          data?.new_email?.[0] ||
           data?.detail ||
           "Unable to send verification OTP."
       );
@@ -81,6 +90,10 @@ function AccountSettingsPage() {
 
     const cleanedEmail = newEmail.trim().toLowerCase();
     const cleanedOtp = emailOtp.trim();
+    if (!emailCurrentPassword) {
+      setEmailError("Please enter your current password.");
+      return;
+    }
     if (cleanedOtp.length !== 6 || !/^\d{6}$/.test(cleanedOtp)) {
       setEmailError("Please enter the 6-digit verification code.");
       return;
@@ -90,18 +103,15 @@ function AccountSettingsPage() {
       setEmailVerifying(true);
       setEmailError("");
       setEmailSuccess("");
-      const res = await confirmEmailChange(cleanedEmail, cleanedOtp);
-      await checkAuth();
-      setEmailSuccess(res.message || "Email address updated successfully.");
-      setEmailOtpSent(false);
-      setEmailOtp("");
-      setNewEmail("");
-      setEmailCooldown(0);
-      setEmailExpiry(0);
+      const res = await confirmEmailChange(cleanedEmail, cleanedOtp, emailCurrentPassword);
+      setEmailSuccess(res.message || "Email address updated successfully. Please log in again.");
+      await logout();
+      navigate("/login", { replace: true });
     } catch (err) {
       const data = err.response?.data;
       setEmailError(
-        data?.otp?.[0] ||
+        data?.current_password?.[0] ||
+          data?.otp?.[0] ||
           data?.new_email?.[0] ||
           data?.detail ||
           "Unable to verify OTP."
@@ -253,6 +263,7 @@ function AccountSettingsPage() {
             </nav>
           </aside>
 
+          <div className="space-y-7">
           {/* Account Preferences */}
           <section className="rounded-2xl border border-[#EAE4DC] bg-white px-6 py-8 sm:px-9">
             <div className="mb-8">
@@ -333,9 +344,9 @@ function AccountSettingsPage() {
           </section>
 
           {/* Email Change Verification */}
-          <section className="mx-auto mt-10 max-w-[680px]">
-            <div className="rounded-2xl border border-[#EAE4DC] bg-white p-7 sm:p-10">
-              <div className="mb-6 text-center">
+          <section className="rounded-2xl border border-[#EAE4DC] bg-white p-7 sm:p-10">
+            <div>
+              <div className="mb-6">
                 <h2 className="text-xl font-bold text-[#171717]">
                   Change Email Address
                 </h2>
@@ -348,6 +359,26 @@ function AccountSettingsPage() {
               </div>
 
               <form onSubmit={handleRequestEmailOtp} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="email-current-password"
+                    className="mb-2 block text-sm font-semibold tracking-wide text-[#171717]"
+                  >
+                    Current Password
+                  </label>
+                  <input
+                    id="email-current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={emailCurrentPassword}
+                    onChange={(e) => {
+                      setEmailCurrentPassword(e.target.value);
+                      setEmailError("");
+                    }}
+                    placeholder="Enter your current password"
+                    className="h-[46px] w-full rounded-lg border border-[#EAE4DC] bg-white px-4 text-sm text-[#171717] outline-none transition placeholder:text-[#888888] focus:border-[#F62440] focus:ring-2 focus:ring-[#F62440]/10"
+                  />
+                </div>
                 <div>
                   <label
                     htmlFor="new-email-input"
@@ -435,6 +466,7 @@ function AccountSettingsPage() {
               )}
             </div>
           </section>
+          </div>
         </div>
       </main>
 

@@ -788,6 +788,21 @@ class AdminUserDeleteView(APIView):
 
 
 
+class CheckUsernameAvailabilityView(APIView):
+    permission_classes = [AllowAny]
+    throttle_scope = "auth_otp_send"
+
+    def get(self, request):
+        username = (request.query_params.get("username") or "").strip().lower()
+        if not username:
+            raise serializers.ValidationError({"username": "Username is required."})
+        if len(username) < 3 or len(username) > 30:
+            raise serializers.ValidationError({"username": "Username must be between 3 and 30 characters."})
+
+        available = not User.objects.filter(username__iexact=username).exists()
+        return Response({"available": available}, status=status.HTTP_200_OK)
+
+
 class RequestEmailChangeOTPView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_scope = "auth_otp_send"
@@ -795,6 +810,12 @@ class RequestEmailChangeOTPView(APIView):
     def post(self, request):
         serializer = EmailChangeOTPRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+
+        current_password = serializer.validated_data["current_password"]
+        if not request.user.has_usable_password() or not request.user.check_password(current_password):
+            raise serializers.ValidationError(
+                {"current_password": "Current password is incorrect."}
+            )
 
         new_email = serializer.validated_data["new_email"]
         current_email = (request.user.email or "").strip().lower()
@@ -832,9 +853,15 @@ class ConfirmEmailChangeView(APIView):
 
         new_email = serializer.validated_data["new_email"]
         otp = serializer.validated_data["otp"]
+        current_password = serializer.validated_data["current_password"]
 
         with transaction.atomic():
             user = User.objects.select_for_update().get(pk=request.user.pk)
+            if not user.has_usable_password() or not user.check_password(current_password):
+                raise serializers.ValidationError(
+                    {"current_password": "Current password is incorrect."}
+                )
+
             current_email = (user.email or "").strip().lower()
 
             if new_email == current_email:
@@ -865,11 +892,14 @@ class ConfirmEmailChangeView(APIView):
             user.email = new_email
             user.email_verified = True
             user.save(update_fields=["email", "email_verified", "updated_at"])
+            _blacklist_user_refresh_tokens(user)
 
-        return Response(
+        response = Response(
             {
-                "message": "Email address updated successfully.",
+                "message": "Email address updated successfully. Please log in again.",
                 "email": user.email,
             },
             status=status.HTTP_200_OK,
         )
+        _clear_auth_cookies(response)
+        return response

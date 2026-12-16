@@ -16,6 +16,11 @@ import CustomerNavbar from "../../components/customer/CustomerNavbar";
 import CustomerFooter from "../../components/customer/CustomerFooter";
 import { useAuth } from "../../context/AuthContext";
 import { useCustomerProfile } from "../../context/CustomerProfileContext";
+import {
+  normalizeWhitespace,
+  validateHumanName,
+  validatePhoneNumber,
+} from "../../utils/validation";
 
 function EditProfilePage() {
   const navigate = useNavigate();
@@ -31,13 +36,16 @@ function EditProfilePage() {
   } = useCustomerProfile();
 
   const [fullName, setFullName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [imageError, setImageError] = useState("");
   const [formError, setFormError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     setFullName(profile.fullName || "");
-  }, [profile.fullName]);
+    setPhoneNumber(profile.phoneNumber || "");
+  }, [profile.fullName, profile.phoneNumber]);
 
   const menuItems = [
     { label: "My Profile", icon: UserRound, path: "/profile", active: true },
@@ -92,17 +100,41 @@ function EditProfilePage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setFormError("");
+    setFieldErrors({});
 
-    const trimmedName = fullName.trim();
+    const nextErrors = {};
+    const nameError = validateHumanName(fullName, {
+      label: "Full name",
+      minLength: 2,
+      maxLength: 301,
+      required: true,
+    });
+    if (nameError) {
+      nextErrors.fullName = nameError;
+    }
 
-    if (!trimmedName) {
-      setFormError("Please enter your full name.");
+    const phoneError = validatePhoneNumber(phoneNumber, { required: false });
+    if (phoneError) {
+      nextErrors.phoneNumber = phoneError;
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFormError(Object.values(nextErrors)[0]);
       return;
     }
 
+    const trimmedName = normalizeWhitespace(fullName);
     const nameParts = trimmedName.split(/\s+/);
     const firstName = nameParts.shift() || "";
     const lastName = nameParts.join(" ");
+
+    if (firstName.length > 150 || lastName.length > 150) {
+      setFieldErrors({
+        fullName: "First name and last name must not exceed 150 characters each.",
+      });
+      return;
+    }
 
     try {
       setIsSaving(true);
@@ -110,15 +142,28 @@ function EditProfilePage() {
       await saveProfile({
         firstName,
         lastName,
+        phoneNumber: phoneNumber.trim() || null,
       });
 
       navigate("/profile");
     } catch (error) {
       const responseData = error.response?.data;
+      const serverFieldErrors = {};
+      if (responseData?.first_name?.[0] || responseData?.last_name?.[0]) {
+        serverFieldErrors.fullName =
+          responseData?.first_name?.[0] || responseData?.last_name?.[0];
+      }
+      if (responseData?.phone_number?.[0]) {
+        serverFieldErrors.phoneNumber = responseData.phone_number[0];
+      }
+      if (Object.keys(serverFieldErrors).length > 0) {
+        setFieldErrors(serverFieldErrors);
+      }
 
       const message =
         responseData?.first_name?.[0] ||
         responseData?.last_name?.[0] ||
+        responseData?.phone_number?.[0] ||
         responseData?.profile_image?.[0] ||
         responseData?.detail ||
         responseData?.non_field_errors?.[0] ||
@@ -278,9 +323,12 @@ function EditProfilePage() {
                     value={fullName}
                     onChange={(event) => {
                       setFullName(event.target.value);
+                      setFieldErrors((prev) => ({ ...prev, fullName: "" }));
                       setFormError("");
                     }}
                     autoComplete="name"
+                    maxLength={301}
+                    error={fieldErrors.fullName}
                   />
 
                   <FormField
@@ -296,9 +344,15 @@ function EditProfilePage() {
                     label="Phone Number"
                     name="phoneNumber"
                     type="tel"
-                    value={profile.phoneNumber}
+                    value={phoneNumber}
+                    onChange={(event) => {
+                      setPhoneNumber(event.target.value);
+                      setFieldErrors((prev) => ({ ...prev, phoneNumber: "" }));
+                      setFormError("");
+                    }}
                     autoComplete="tel"
-                    readOnly
+                    maxLength={16}
+                    error={fieldErrors.phoneNumber}
                   />
 
                   <FormField
@@ -356,6 +410,8 @@ function FormField({
   onChange,
   autoComplete,
   readOnly = false,
+  maxLength,
+  error,
 }) {
   return (
     <div>
@@ -374,12 +430,18 @@ function FormField({
         onChange={onChange}
         autoComplete={autoComplete}
         readOnly={readOnly}
+        maxLength={maxLength}
         className={`h-[46px] w-full rounded-lg border border-[#EAE4DC] px-4 text-sm text-[#171717] outline-none transition ${
           readOnly
             ? "cursor-not-allowed bg-[#F8F3ED] text-[#686868]"
             : "bg-white focus:border-[#F62440] focus:ring-2 focus:ring-[#F62440]/10"
         }`}
       />
+      {error && (
+        <p className="mt-1 text-xs text-red-600" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

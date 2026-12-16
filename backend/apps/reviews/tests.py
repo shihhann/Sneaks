@@ -542,6 +542,20 @@ class ReviewAPITests(TestCase):
             },
         )
 
+    def test_review_comment_max_length_enforced_on_create_and_update(self):
+        from .serializers import CustomerReviewCreateSerializer, CustomerReviewUpdateSerializer
+
+        too_long = "x" * 2001
+        create_ser = CustomerReviewCreateSerializer(
+            data={"rating": 5, "title": "Nice", "comment": too_long}
+        )
+        self.assertFalse(create_ser.is_valid())
+        self.assertIn("comment", create_ser.errors)
+
+        update_ser = CustomerReviewUpdateSerializer(data={"comment": too_long})
+        self.assertFalse(update_ser.is_valid())
+        self.assertIn("comment", update_ser.errors)
+
         # Mixed statuses
         r_pending = ProductReview.objects.create(
             user=self.customer,
@@ -590,3 +604,17 @@ class ReviewAPITests(TestCase):
                 "rejected_reviews": 0,
             },
         )
+
+    def test_review_comment_max_length_enforced_on_create_and_update(self):
+        from .serializers import CustomerReviewCreateSerializer, CustomerReviewUpdateSerializer
+
+        too_long = "x" * 2001
+        create_ser = CustomerReviewCreateSerializer(
+            data={"rating": 5, "title": "Nice", "comment": too_long}
+        )
+        self.assertFalse(create_ser.is_valid())
+        self.assertIn("comment", create_ser.errors)
+
+        update_ser = CustomerReviewUpdateSerializer(data={"comment": too_long})
+        self.assertFalse(update_ser.is_valid())
+        self.assertIn("comment", update_ser.errors)

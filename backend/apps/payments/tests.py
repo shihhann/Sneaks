@@ -812,3 +812,48 @@ class LateCaptureCancelledOrderAPITests(TestCase):
         self.assertEqual(res.data["order_status"], Order.OrderStatus.CANCELLED)
         self.assertEqual(res.data["order_payment_status"], Order.PaymentStatus.PAID)
         self.assertTrue(res.data["refund_review_required"])
+
+
+class RazorpayPayloadValidationTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="rzppayload",
+            email="rzppayload@example.com",
+            password="Password123!",
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_create_order_rejects_boolean_zero_negative_float_and_dict_order_ids(self):
+        for bad_id in [True, False, 0, -1, 1.5, {"id": 1}, [1], "abc", ""]:
+            res = self.client.post(
+                "/api/payments/create/",
+                {"order_id": bad_id},
+                format="json",
+            )
+            self.assertEqual(res.status_code, 400, msg=f"bad_id={bad_id!r}")
+
+    def test_verify_and_failure_reject_non_string_and_blank_razorpay_fields(self):
+        bad_verify_payloads = [
+            {},
+            {"razorpay_order_id": "", "razorpay_payment_id": "p", "razorpay_signature": "s"},
+            {"razorpay_order_id": "   ", "razorpay_payment_id": "p", "razorpay_signature": "s"},
+            {"razorpay_order_id": 123, "razorpay_payment_id": "p", "razorpay_signature": "s"},
+            {"razorpay_order_id": "o", "razorpay_payment_id": {"id": 1}, "razorpay_signature": "s"},
+            {"razorpay_order_id": "o", "razorpay_payment_id": "p", "razorpay_signature": ["s"]},
+        ]
+        for payload in bad_verify_payloads:
+            res = self.client.post("/api/payments/verify/", payload, format="json")
+            self.assertEqual(res.status_code, 400, msg=f"verify={payload!r}")
+
+        bad_failure_payloads = [
+            {},
+            {"razorpay_order_id": "   ", "razorpay_payment_id": "p"},
+            {"razorpay_order_id": 123, "razorpay_payment_id": "p"},
+            {"razorpay_order_id": "o", "razorpay_payment_id": ["p"]},
+        ]
+        for payload in bad_failure_payloads:
+            res = self.client.post("/api/payments/failure/", payload, format="json")
+            self.assertEqual(res.status_code, 400, msg=f"failure={payload!r}")

@@ -94,13 +94,15 @@ export const createReturnRequest = async ({
   return response.data;
 };
 
-export const getMyReturns = async ({ page = 1, pageSize = 10 } = {}) => {
-  const response = await api.get("returns/", {
-    params: {
-      page,
-      page_size: pageSize,
-    },
-  });
+export const getMyReturns = async ({ page = 1, pageSize = 10, order = "" } = {}) => {
+  const params = {
+    page,
+    page_size: pageSize,
+  };
+  if (order) {
+    params.order = order;
+  }
+  const response = await api.get("returns/", { params });
   return response.data;
 };
 

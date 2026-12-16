@@ -115,13 +115,18 @@ export function CustomerProfileProvider({ children }) {
   );
 
   const saveProfile = useCallback(
-    async ({ firstName, lastName }) => {
-      const data = await customerProfileService.updateMyProfile({
+    async ({ firstName, lastName, phoneNumber }) => {
+      const payload = {
         first_name: firstName,
         last_name: lastName,
         profile_image: selectedImage || undefined,
         remove_profile_image: removeImage,
-      });
+      };
+      if (phoneNumber !== undefined) {
+        payload.phone_number = phoneNumber;
+      }
+
+      const data = await customerProfileService.updateMyProfile(payload);
 
       releaseObjectUrl();
 

@@ -104,10 +104,27 @@ class PlaceOrderSerializer(serializers.Serializer):
 
 class CancelOrderSerializer(serializers.Serializer):
     cancellation_reason = serializers.CharField(
-        required = False,
-        allow_blank = True,
-        max_length = 1000,
+        required=False,
+        allow_blank=True,
+        max_length=1000,
     )
+
+    def validate_cancellation_reason(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        from apps.accounts.validators import reject_html_and_control_chars
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        try:
+            reject_html_and_control_chars(
+                cleaned,
+                field_label="Cancellation reason",
+                allow_angle_brackets=True,
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages[0])
+        return cleaned
 
 
 class AdminOrderSerializer(OrderSerializer):

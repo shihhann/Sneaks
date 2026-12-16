@@ -256,6 +256,33 @@ function AdminCouponsPage() {
             return;
         }
 
+        if (String(form.minimum_order_amount ?? "").trim() !== "") {
+            const minAmt = Number(form.minimum_order_amount);
+            if (!Number.isFinite(minAmt) || minAmt < 0) {
+                setFormError("Minimum order amount cannot be negative.");
+                return;
+            }
+        }
+
+        if (
+            form.discount_type === "percentage" &&
+            String(form.maximum_discount_amount ?? "").trim() !== ""
+        ) {
+            const maxDisc = Number(form.maximum_discount_amount);
+            if (!Number.isFinite(maxDisc) || maxDisc < 0) {
+                setFormError("Maximum discount amount cannot be negative.");
+                return;
+            }
+        }
+
+        if (String(form.usage_limit ?? "").trim() !== "") {
+            const limit = Number(form.usage_limit);
+            if (!Number.isInteger(limit) || limit < 1) {
+                setFormError("Usage limit must be a whole number of at least 1.");
+                return;
+            }
+        }
+
         const payload = {
             code: form.code.trim().toUpperCase(),
             discount_type: form.discount_type,

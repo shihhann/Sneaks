@@ -360,3 +360,131 @@ class SEC10DefaultAddressConcurrencyTests(TransactionTestCase):
         self.assertEqual(errors, [])
         self.assertEqual([r.status_code for r in results], [status.HTTP_200_OK, status.HTTP_200_OK])
         self.assertEqual(Address.objects.filter(user=self.user, is_default=True).count(), 1)
+
+
+class CustomerValidationAndRoleBoundaryTests(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.customer = User.objects.create_user(
+            username="custval1",
+            email="custval1@example.com",
+            password="Password123!",
+            first_name="Arun",
+            last_name="Kumar",
+        )
+        self.other_customer = User.objects.create_user(
+            username="custval2",
+            email="custval2@example.com",
+            password="Password123!",
+            phone_number="+919876500001",
+        )
+        self.admin = User.objects.create_user(
+            username="adminval1",
+            email="adminval1@example.com",
+            password="Password123!",
+            role=User.Role.ADMIN,
+        )
+
+    def test_profile_unicode_names_and_phone_editability_and_email_readonly(self):
+        self.client.force_authenticate(user=self.customer)
+
+        # Unicode Malayalam + hyphen/apostrophe names accepted, phone editable, email ignored
+        res_ok = self.client.patch(
+            "/api/customer/profile/",
+            {
+                "first_name": "അരുൺ",
+                "last_name": "O'Connor-Nair",
+                "phone_number": "+91 98765-43210",
+                "email": "hacked@example.com",
+            },
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.email, "custval1@example.com")
+        self.assertEqual(self.customer.first_name, "അരുൺ")
+        self.assertEqual(self.customer.phone_number, "+919876543210")
+
+        # Whitespace-only, numeric-only, symbols, HTML rejected on first_name
+        for bad_name in ["   ", "123456", "Mohammed 333 ###", "@@@", "<script>x</script>", "A"]:
+            res_bad = self.client.patch(
+                "/api/customer/profile/",
+                {"first_name": bad_name},
+                format="json",
+            )
+            self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST, msg=bad_name)
+
+        # Invalid & duplicate phone numbers rejected
+        for bad_phone in ["abc", "12", "!@#", "+919876500001"]:
+            res_bad_phone = self.client.patch(
+                "/api/customer/profile/",
+                {"phone_number": bad_phone},
+                format="json",
+            )
+            self.assertEqual(res_bad_phone.status_code, status.HTTP_400_BAD_REQUEST, msg=bad_phone)
+
+    def test_address_validation_country_aware_postal_phone_and_names(self):
+        self.client.force_authenticate(user=self.customer)
+
+        # Valid Indian address
+        res_in = self.client.post(
+            "/api/customer/addresses/",
+            {
+                "full_name": "അരുൺ കുമാർ",
+                "phone_number": "9876543210",
+                "address_line_1": "Flat 4B, Green Park Road",
+                "city": "Kochi",
+                "state": "Kerala",
+                "postal_code": "682001",
+                "country": "India",
+            },
+            format="json",
+        )
+        self.assertEqual(res_in.status_code, status.HTTP_201_CREATED)
+
+        # Valid international address (UK postcode)
+        res_uk = self.client.post(
+            "/api/customer/addresses/",
+            {
+                "full_name": "Anne-Marie O'Connor",
+                "phone_number": "+447911123456",
+                "address_line_1": "221B Baker Street",
+                "city": "London",
+                "state": "Greater London",
+                "postal_code": "NW1 6XE",
+                "country": "United Kingdom",
+            },
+            format="json",
+        )
+        self.assertEqual(res_uk.status_code, status.HTTP_201_CREATED)
+
+        # Invalid Indian PIN, invalid phone, invalid name, HTML in address line
+        invalid_cases = [
+            {"postal_code": "012345"},
+            {"postal_code": "abcdef"},
+            {"phone_number": "abc123"},
+            {"full_name": "Mohammed 333 ###"},
+            {"city": "12345"},
+            {"address_line_1": "<script>alert(1)</script>"},
+        ]
+        base = {
+            "full_name": "Arun Kumar",
+            "phone_number": "9876543210",
+            "address_line_1": "Flat 4B, Green Park Road",
+            "city": "Kochi",
+            "state": "Kerala",
+            "postal_code": "682001",
+            "country": "India",
+        }
+        for override in invalid_cases:
+            payload = {**base, **override}
+            res_bad = self.client.post("/api/customer/addresses/", payload, format="json")
+            self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST, msg=override)
+
+    def test_admin_role_blocked_from_customer_commerce_endpoints(self):
+        self.client.force_authenticate(user=self.admin)
+        for endpoint in ["/api/orders/", "/api/returns/", "/api/wallet/", "/api/wallet/transactions/"]:
+            res = self.client.get(endpoint)
+            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN, msg=endpoint)
+        res_pay = self.client.post("/api/payments/create/", {"order_id": 1}, format="json")
+        self.assertEqual(res_pay.status_code, status.HTTP_403_FORBIDDEN)

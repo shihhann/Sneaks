@@ -5,7 +5,17 @@ import { useGoogleLogin } from "@react-oauth/google";
 
 import Navbar from "../components/Navbar";
 import { useAuth } from "../context/AuthContext";
-import { sendEmailOTP, googleLoginUser } from "../services/authService";
+import {
+  checkUsernameAvailability,
+  sendEmailOTP,
+  googleLoginUser,
+} from "../services/authService";
+import {
+  normalizeWhitespace,
+  validateEmailAddress,
+  validateHumanName,
+  validateUsernameValue,
+} from "../utils/validation";
 
 function SignupPage() {
   const navigate = useNavigate();
@@ -47,34 +57,32 @@ function SignupPage() {
   const validateForm = () => {
     const newErrors = {};
 
-    if (!formData.fullName.trim()) {
-      newErrors.fullName = "Full name is required.";
+    const fullNameError = validateHumanName(formData.fullName, {
+      label: "Full name",
+      minLength: 2,
+      maxLength: 301,
+      required: true,
+    });
+    if (fullNameError) {
+      newErrors.fullName = fullNameError;
     }
 
-    const username = formData.username.trim();
-
-    if (!username) {
-      newErrors.username = "Username is required.";
-    } else if (username.length < 3 || username.length > 30) {
-      newErrors.username = "Username must be 3–30 characters.";
-    } else if (
-      !/^[A-Za-z][A-Za-z0-9_]*$/.test(username) ||
-      username.includes("__")
-    ) {
-      newErrors.username =
-        "Start with a letter. Use only letters, numbers and single underscores.";
+    const usernameError = validateUsernameValue(formData.username);
+    if (usernameError) {
+      newErrors.username = usernameError;
     }
 
-    const email = formData.email.trim();
-
-    if (!email) {
-      newErrors.email = "Email address is required.";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      newErrors.email = "Enter a valid email address.";
+    const emailError = validateEmailAddress(formData.email);
+    if (emailError) {
+      newErrors.email = emailError;
     }
 
     if (!formData.password) {
       newErrors.password = "Password is required.";
+    } else if (formData.password.length < 8) {
+      newErrors.password = "Password must be at least 8 characters long.";
+    } else if (/^\d+$/.test(formData.password)) {
+      newErrors.password = "Password cannot be entirely numeric.";
     }
 
     if (!formData.confirmPassword) {
@@ -104,18 +112,29 @@ function SignupPage() {
       setIsSubmitting(true);
 
       const email = formData.email.trim().toLowerCase();
+      const username = formData.username.trim().toLowerCase();
+
+      const usernameStatus = await checkUsernameAvailability(username);
+      if (usernameStatus && usernameStatus.available === false) {
+        setErrors((prev) => ({
+          ...prev,
+          username: "This username is already taken.",
+        }));
+        return;
+      }
 
       const otpResponse = await sendEmailOTP(email);
 
       navigate("/verify-email", {
         state: {
           email,
+          otpSentAt: Date.now(),
           notice:
             otpResponse?.message ||
             "If this email is eligible, a verification OTP will be sent.",
           signupData: {
-            fullName: formData.fullName.trim(),
-            username: formData.username.trim(),
+            fullName: normalizeWhitespace(formData.fullName),
+            username,
             password: formData.password,
             confirmPassword: formData.confirmPassword,
           },

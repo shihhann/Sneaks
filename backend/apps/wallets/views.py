@@ -5,6 +5,8 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsCustomerRole
+
 from .models import Wallet, WalletTransaction
 from .serializers import WalletSummarySerializer, WalletTransactionSerializer
 
@@ -16,7 +18,7 @@ class WalletTransactionPagination(PageNumberPagination):
 
 
 class CustomerWalletSummaryView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def get(self, request):
         wallet = Wallet.objects.filter(user=request.user).first()
@@ -30,7 +32,7 @@ class CustomerWalletSummaryView(APIView):
 
 class CustomerWalletTransactionListView(generics.ListAPIView):
     serializer_class = WalletTransactionSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
     pagination_class = WalletTransactionPagination
 
     def get_queryset(self):

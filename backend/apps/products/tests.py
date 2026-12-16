@@ -517,3 +517,56 @@ class Phase3ProductExperienceTests(TestCase):
         data = PublicProductCardSerializer(self.product).data
         self.assertIn("category_name", data)
         self.assertEqual(data["category_name"], self.category.name)
+
+    def test_public_product_list_rejects_invalid_query_params_with_400(self):
+        invalid_urls = [
+            "/api/products/?category=abc",
+            "/api/products/?brand=xyz",
+            "/api/products/?category=-1",
+            "/api/products/?brand=0",
+            "/api/products/?min_price=NaN",
+            "/api/products/?max_price=Infinity",
+            "/api/products/?min_price=notanumber",
+            "/api/products/?gender=aliens",
+        ]
+        for url in invalid_urls:
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, msg=url)
+
+        res_ok = self.client.get(
+            f"/api/products/?category={self.category.id}&brand={self.brand.id}&min_price=10&max_price=99999"
+        )
+        self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
+
+        self.client.force_authenticate(user=self.admin)
+        res_admin_bad = self.client.get("/api/admin/products/?category=abc")
+        self.assertEqual(res_admin_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_variant_sku_case_insensitive_uniqueness_and_decompression_bomb_handled(self):
+        from unittest.mock import patch
+        from PIL import Image
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        from .serializers import ProductImageSerializer, ProductVariantSerializer
+
+        existing_variant = self.product.variants.first()
+
+        ser = ProductVariantSerializer(
+            data={
+                "sku": existing_variant.sku.lower(),
+                "size": "10",
+                "color": "Blue",
+                "color_code": "#0000FF",
+                "stock_quantity": 3,
+                "low_stock_threshold": 1,
+                "is_active": True,
+            }
+        )
+        self.assertFalse(ser.is_valid())
+        self.assertIn("sku", ser.errors)
+
+        img_ser = ProductImageSerializer()
+        with patch("apps.products.serializers.Image.open", side_effect=Image.DecompressionBombError("too big")):
+            from django.core.files.uploadedfile import SimpleUploadedFile
+            fake = SimpleUploadedFile("bomb.jpg", b"1234", content_type="image/jpeg")
+            with self.assertRaises(DRFValidationError):
+                img_ser.validate_image(fake)

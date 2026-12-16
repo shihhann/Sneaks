@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { useGoogleLogin } from "@react-oauth/google";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import Navbar from "../components/Navbar";
 import { loginUser, googleLoginUser } from "../services/authService";
@@ -79,7 +79,7 @@ function LoginPage() {
       setIsLoading(true);
 
       await loginUser({
-        username: username.trim(),
+        username: username.trim().toLowerCase(),
         password,
       });
 
@@ -264,24 +264,14 @@ function LoginPage() {
               )}
             </div>
 
-            {/* Remember Me & Forgot Password */}
-            <div className="mb-[28px] flex items-center justify-between gap-3">
-              <label className="flex cursor-pointer items-center gap-[8px] text-[14px] text-[var(--color-text-secondary)]">
-                <input
-                  type="checkbox"
-                  name="rememberMe"
-                  disabled={isLoading || isGoogleLoading}
-                  className="size-[16px] cursor-pointer accent-[var(--color-primary)]"
-                />
-                Remember me
-              </label>
-
-              <a
-                href="/forgot-password"
+            {/* Forgot Password */}
+            <div className="mb-[28px] flex items-center justify-end gap-3">
+              <Link
+                to="/forgot-password"
                 className="text-[14px] font-medium text-[var(--color-primary)] transition-colors hover:underline"
               >
                 Forgot Password?
-              </a>
+              </Link>
             </div>
 
             {/* Backend Error */}
@@ -345,12 +335,12 @@ function LoginPage() {
               Don't have an account?
             </p>
 
-            <a
-              href="/signup"
+            <Link
+              to="/signup"
               className="mt-[6px] inline-block text-[14px] font-medium text-[var(--color-primary)] transition-colors hover:underline"
             >
               Sign up
-            </a>
+            </Link>
           </div>
         </section>
       </main>

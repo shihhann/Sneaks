@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 
+from apps.accounts.permissions import IsCustomerRole
 from apps.orders.models import Order
 
 from .models import Payment
@@ -20,21 +21,41 @@ from .services import (
 )
 
 
+def _parse_strict_positive_int(raw_value):
+    if isinstance(raw_value, (bool, float, dict, list)):
+        return None
+    if isinstance(raw_value, int):
+        return raw_value if raw_value > 0 else None
+    if isinstance(raw_value, str):
+        text = raw_value.strip()
+        if not text.isdigit():
+            return None
+        parsed = int(text)
+        return parsed if parsed > 0 else None
+    return None
+
+
+def _parse_non_empty_string(raw_value):
+    if not isinstance(raw_value, str):
+        return None
+    stripped = raw_value.strip()
+    return stripped if stripped else None
+
+
 class CreateRazorpayPaymentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsCustomerRole]
 
     def post(self, request):
-        order_id = request.data.get("order_id")
+        raw_order_id = request.data.get("order_id")
 
-        if not order_id:
+        if raw_order_id is None or (isinstance(raw_order_id, str) and not raw_order_id.strip()):
             return Response(
                 {"detail": "order_id is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            order_id = int(order_id)
-        except (TypeError, ValueError):
+        order_id = _parse_strict_positive_int(raw_order_id)
+        if order_id is None:
             return Response(
                 {"detail": "Invalid order_id."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -77,17 +98,17 @@ class CreateRazorpayPaymentView(APIView):
 
 
 class VerifyRazorpayPaymentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsCustomerRole]
 
     def post(self, request):
-        razorpay_order_id = request.data.get(
-            "razorpay_order_id"
+        razorpay_order_id = _parse_non_empty_string(
+            request.data.get("razorpay_order_id")
         )
-        razorpay_payment_id = request.data.get(
-            "razorpay_payment_id"
+        razorpay_payment_id = _parse_non_empty_string(
+            request.data.get("razorpay_payment_id")
         )
-        razorpay_signature = request.data.get(
-            "razorpay_signature"
+        razorpay_signature = _parse_non_empty_string(
+            request.data.get("razorpay_signature")
         )
 
         if not all([
@@ -98,7 +119,7 @@ class VerifyRazorpayPaymentView(APIView):
             return Response(
                 {
                     "detail": (
-                        "All payment verification fields are required."
+                        "All payment verification fields are required and must be valid strings."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -167,21 +188,21 @@ class VerifyRazorpayPaymentView(APIView):
 
 
 class RazorpayPaymentFailureView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsCustomerRole]
 
     def post(self, request):
-        razorpay_order_id = request.data.get(
-            "razorpay_order_id"
+        razorpay_order_id = _parse_non_empty_string(
+            request.data.get("razorpay_order_id")
         )
-        razorpay_payment_id = request.data.get(
-            "razorpay_payment_id"
+        razorpay_payment_id = _parse_non_empty_string(
+            request.data.get("razorpay_payment_id")
         )
 
         if not razorpay_order_id or not razorpay_payment_id:
             return Response(
                 {
                     "detail": (
-                        "Both Razorpay IDs are required."
+                        "Both Razorpay IDs are required and must be valid strings."
                     )
                 },
                 status=status.HTTP_400_BAD_REQUEST,

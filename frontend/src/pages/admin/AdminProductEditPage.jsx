@@ -266,20 +266,50 @@ function AdminProductEditPage() {
   // Image management
   // -------------------------
 
-  const handleAddImages = (event) => {
+  const handleAddImages = async (event) => {
     const files = Array.from(event.target.files || []);
     const newImages = [];
     const rejected = [];
 
-    files.forEach((file) => {
+    const readImageDimensions = (file) =>
+      new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Unreadable image"));
+        };
+        img.src = objectUrl;
+      });
+
+    for (const file of files) {
       if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
         rejected.push(`${file.name}: Only JPEG, PNG and WEBP are allowed.`);
-        return;
+        continue;
       }
 
       if (file.size > MAX_IMAGE_SIZE) {
         rejected.push(`${file.name}: Image must not exceed 5 MB.`);
-        return;
+        continue;
+      }
+
+      try {
+        const { width, height } = await readImageDimensions(file);
+        if (width < 200 || height < 200) {
+          rejected.push(`${file.name}: Image must be at least 200x200 pixels.`);
+          continue;
+        }
+        if (width > 6000 || height > 6000) {
+          rejected.push(`${file.name}: Image dimensions cannot exceed 6000x6000 pixels.`);
+          continue;
+        }
+      } catch {
+        rejected.push(`${file.name}: Unable to read image file.`);
+        continue;
       }
 
       const preview = URL.createObjectURL(file);
@@ -294,7 +324,7 @@ function AdminProductEditPage() {
         altText: product?.name || file.name.replace(/\.[^/.]+$/, ""),
         color: "",
       });
-    });
+    }
 
     if (rejected.length) setError(rejected.join("\n"));
 
@@ -419,11 +449,11 @@ function AdminProductEditPage() {
     );
 
     const activeVariantColors = new Set(
-      activeVariants.map((variant) => variant.color.trim()).filter(Boolean),
+      activeVariants.map((variant) => variant.color.trim().toLowerCase()).filter(Boolean),
     );
 
     for (const image of activeImages) {
-      if (image.color && !activeVariantColors.has(image.color.trim())) {
+      if (image.color && !activeVariantColors.has(image.color.trim().toLowerCase())) {
         return `Image colour "${image.color}" does not match an active product variant.`;
       }
     }
@@ -444,16 +474,22 @@ function AdminProductEditPage() {
         return `Variant ${number}: SKU, size and color are required.`;
       }
 
-      if (
-        !Number.isInteger(Number(variant.stock_quantity)) ||
-        Number(variant.stock_quantity) < 0
-      ) {
-        return `Variant ${number}: Stock must be a non-negative integer.`;
+      if (variant.isNew) {
+        const stockStr = String(variant.stock_quantity ?? "").trim();
+        if (
+          stockStr === "" ||
+          !Number.isInteger(Number(stockStr)) ||
+          Number(stockStr) < 0
+        ) {
+          return `Variant ${number}: Stock must be a non-negative integer.`;
+        }
       }
 
+      const thresholdStr = String(variant.low_stock_threshold ?? "").trim();
       if (
-        !Number.isInteger(Number(variant.low_stock_threshold)) ||
-        Number(variant.low_stock_threshold) < 0
+        thresholdStr === "" ||
+        !Number.isInteger(Number(thresholdStr)) ||
+        Number(thresholdStr) < 0
       ) {
         return `Variant ${number}: Low-stock threshold must be a non-negative integer.`;
       }
@@ -461,6 +497,14 @@ function AdminProductEditPage() {
       if (!HEX_COLOR_REGEX.test(variant.color_code || "")) {
         return `Variant ${number}: Enter a valid hexadecimal color code.`;
       }
+    }
+
+    const highlightLines = (product.highlightsText || "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (highlightLines.some((line) => line.length > 160)) {
+      return "Each product highlight must not exceed 160 characters.";
     }
 
     const skus = activeVariants.map((item) => item.sku.trim().toLowerCase());
@@ -550,7 +594,6 @@ function AdminProductEditPage() {
             size: variant.size.trim(),
             color: variant.color.trim(),
             color_code: variant.color_code.toUpperCase(),
-            stock_quantity: Number(variant.stock_quantity),
             low_stock_threshold: Number(variant.low_stock_threshold),
             is_active: true,
           });
@@ -1134,22 +1177,33 @@ function AdminProductEditPage() {
 
                     <Field
                       label="Stock Quantity"
-                      required
-                      hint="Enter the available stock quantity."
+                      required={variant.isNew}
+                      hint={
+                        variant.isNew
+                          ? "Enter the initial available stock quantity."
+                          : "Stock is managed through Inventory Stock Adjustments."
+                      }
                     >
                       <input
                         type="number"
                         min="0"
                         step="1"
                         value={variant.stock_quantity}
-                        onChange={(event) =>
+                        readOnly={!variant.isNew}
+                        disabled={!variant.isNew}
+                        onChange={(event) => {
+                          if (!variant.isNew) return;
                           handleVariantChange(
                             key,
                             "stock_quantity",
                             event.target.value,
-                          )
-                        }
-                        className={inputClass}
+                          );
+                        }}
+                        className={`${inputClass} ${
+                          !variant.isNew
+                            ? "cursor-not-allowed bg-[#F8F5F0] text-[#686868]"
+                            : ""
+                        }`}
                       />
                     </Field>
 

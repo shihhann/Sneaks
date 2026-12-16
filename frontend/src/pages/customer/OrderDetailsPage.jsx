@@ -137,9 +137,32 @@ function OrderDetailsPage() {
 
     const fetchOrder = async () => {
       try {
-        const [orderData, returnsData] = await Promise.all([
+        const fetchAllOrderReturns = async () => {
+          const collected = [];
+          let page = 1;
+          while (true) {
+            const pageData = await getMyReturns({
+              page,
+              pageSize: 50,
+              order: orderId,
+            });
+            const rows = Array.isArray(pageData?.results)
+              ? pageData.results
+              : Array.isArray(pageData)
+                ? pageData
+                : [];
+            collected.push(...rows);
+            if (!pageData?.next || rows.length === 0 || page >= 20) {
+              break;
+            }
+            page += 1;
+          }
+          return collected;
+        };
+
+        const [orderData, allReturns] = await Promise.all([
           getOrderDetails(orderId),
-          getMyReturns({ page: 1, pageSize: 50 }).catch(() => ({ results: [] })),
+          fetchAllOrderReturns().catch(() => []),
         ]);
         if (cancelled) return;
         setOrder(orderData);
@@ -154,9 +177,6 @@ function OrderDetailsPage() {
             !Number.isNaN(deadlineTs) &&
             Date.now() <= deadlineTs
         );
-        const allReturns = Array.isArray(returnsData?.results)
-          ? returnsData.results
-          : [];
         setOrderReturns(
           allReturns.filter((r) => Number(r.order) === Number(orderData?.id))
         );
@@ -181,6 +201,7 @@ function OrderDetailsPage() {
   }, [orderId]);
 
   const handleCancelOrder = async () => {
+    if (isCancelling) return;
     try {
       setIsCancelling(true);
       setActionError("");
@@ -200,8 +221,6 @@ function OrderDetailsPage() {
         err.response?.data?.[0] ||
         "Unable to cancel this order."
       );
-
-      setShowCancelModal(false);
     } finally {
       setIsCancelling(false);
     }
@@ -376,13 +395,6 @@ function OrderDetailsPage() {
                 </span>
               </div>
             </section>
-
-            {orderStatus === "cancelled" && order.cancellation_reason && (
-              <div className="mb-6 rounded-xl border border-red-200 bg-red-50/70 px-5 py-3 text-sm text-red-800">
-                <span className="font-semibold">Cancellation Reason: </span>
-                {order.cancellation_reason}
-              </div>
-            )}
 
             {/* Cancellation Error */}
             {actionError && (
@@ -935,12 +947,21 @@ function OrderDetailsPage() {
                 rows={3}
                 maxLength={1000}
                 value={cancellationReason}
-                onChange={(e) => setCancellationReason(e.target.value)}
+                onChange={(e) => {
+                  setCancellationReason(e.target.value);
+                  setActionError("");
+                }}
                 placeholder="Tell us why you are cancelling this order..."
                 disabled={isCancelling}
                 className="mt-1.5 w-full rounded-lg border border-[#EAE4DC] bg-[#FFFAF3] p-3 text-sm text-[#171717] outline-none focus:border-[#F62440]"
               />
             </div>
+
+            {actionError && (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {actionError}
+              </div>
+            )}
 
             <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row">
               <button
@@ -1079,8 +1100,12 @@ function OrderDetailsPage() {
                 <textarea
                   id="return-reason"
                   rows={3}
+                  maxLength={2000}
                   value={returnReason}
-                  onChange={(e) => setReturnReason(e.target.value)}
+                  onChange={(e) => {
+                    setReturnReason(e.target.value);
+                    setReturnError("");
+                  }}
                   placeholder="Describe why you are returning this item..."
                   className="mt-1.5 w-full rounded-lg border border-[#EAE4DC] bg-[#FFFAF3] p-3 text-sm text-[#171717] focus:border-[#F62440] focus:outline-none"
                   required

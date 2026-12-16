@@ -43,7 +43,7 @@ class CustomerReviewCreateSerializer(serializers.Serializer):
         allow_blank=True,
         default="",
     )
-    comment = serializers.CharField(trim_whitespace=True)
+    comment = serializers.CharField(trim_whitespace=True, max_length=2000)
     order_item = serializers.IntegerField(
         required=False,
         allow_null=True,
@@ -64,7 +64,7 @@ class CustomerReviewUpdateSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
     )
-    comment = serializers.CharField(trim_whitespace=True, required=False)
+    comment = serializers.CharField(trim_whitespace=True, max_length=2000, required=False)
 
     def validate_comment(self, value):
         cleaned = value.strip()

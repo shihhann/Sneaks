@@ -98,3 +98,26 @@ class CouponValidationTests(APITestCase):
         payload["usage_limit"] = 5
         res_ok = self.client.post("/api/admin/coupons/", payload, format="json")
         self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
+
+        # Partial PATCH switching percentage -> fixed clears maximum_discount_amount cleanly
+        pct_payload = {
+            "code": "PCT20",
+            "discount_type": "percentage",
+            "discount_value": "20.00",
+            "maximum_discount_amount": "300.00",
+            "start_at": now.isoformat(),
+            "expires_at": (now + timedelta(days=5)).isoformat(),
+            "usage_limit": 5,
+            "is_active": True,
+        }
+        res_pct = self.client.post("/api/admin/coupons/", pct_payload, format="json")
+        self.assertEqual(res_pct.status_code, status.HTTP_201_CREATED)
+        coupon_id = res_pct.data["id"]
+
+        res_patch = self.client.patch(
+            f"/api/admin/coupons/{coupon_id}/",
+            {"discount_type": "fixed", "discount_value": "150.00"},
+            format="json",
+        )
+        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
+        self.assertIsNone(res_patch.data["maximum_discount_amount"])

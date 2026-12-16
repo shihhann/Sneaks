@@ -190,6 +190,12 @@ function AdminOrdersPage() {
 
     // Load admin orders from backend with search/filter/sort/pagination.
     const loadOrders = useCallback(async () => {
+        if (startDate && endDate && startDate > endDate) {
+            setLoading(false);
+            setError("From Date cannot be later than To Date.");
+            return;
+        }
+
         setLoading(true);
         setError("");
 

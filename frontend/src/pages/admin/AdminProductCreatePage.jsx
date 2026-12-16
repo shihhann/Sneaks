@@ -193,20 +193,50 @@ function AdminProductCreatePage() {
 
   // Product images
 
-  const handleAddImages = (event) => {
+  const handleAddImages = async (event) => {
     const selectedFiles = Array.from(event.target.files || []);
     const newImages = [];
     const rejectedFiles = [];
 
-    selectedFiles.forEach((file) => {
+    const readImageDimensions = (file) =>
+      new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Unreadable image"));
+        };
+        img.src = objectUrl;
+      });
+
+    for (const file of selectedFiles) {
       if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
         rejectedFiles.push(`${file.name}: Only JPEG, PNG and WEBP allowed.`);
-        return;
+        continue;
       }
 
       if (file.size > MAX_IMAGE_SIZE) {
         rejectedFiles.push(`${file.name}: Image must be below 5 MB.`);
-        return;
+        continue;
+      }
+
+      try {
+        const { width, height } = await readImageDimensions(file);
+        if (width < 200 || height < 200) {
+          rejectedFiles.push(`${file.name}: Image must be at least 200x200 pixels.`);
+          continue;
+        }
+        if (width > 6000 || height > 6000) {
+          rejectedFiles.push(`${file.name}: Image dimensions cannot exceed 6000x6000 pixels.`);
+          continue;
+        }
+      } catch {
+        rejectedFiles.push(`${file.name}: Unable to read image file.`);
+        continue;
       }
 
       newImages.push({
@@ -215,7 +245,7 @@ function AdminProductCreatePage() {
         altText: product.name.trim() || file.name.replace(/\.[^/.]+$/, ""),
         color: "",
       });
-    });
+    }
 
     if (rejectedFiles.length) {
       setError(rejectedFiles.join("\n"));
@@ -474,19 +504,31 @@ function AdminProductCreatePage() {
         return `Variant ${index + 1}: Please provide a valid HEX colour code.`;
       }
 
+      const stockStr = String(variant.stock_quantity ?? "").trim();
       if (
-        !Number.isInteger(Number(variant.stock_quantity)) ||
-        Number(variant.stock_quantity) < 0
+        stockStr === "" ||
+        !Number.isInteger(Number(stockStr)) ||
+        Number(stockStr) < 0
       ) {
         return `Variant ${index + 1}: Stock must be a valid non-negative number.`;
       }
 
+      const thresholdStr = String(variant.low_stock_threshold ?? "").trim();
       if (
-        !Number.isInteger(Number(variant.low_stock_threshold)) ||
-        Number(variant.low_stock_threshold) < 0
+        thresholdStr === "" ||
+        !Number.isInteger(Number(thresholdStr)) ||
+        Number(thresholdStr) < 0
       ) {
         return `Variant ${index + 1}: Low-stock threshold must be a valid non-negative number.`;
       }
+    }
+
+    const highlightLines = (product.highlightsText || "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (highlightLines.some((line) => line.length > 160)) {
+      return "Each product highlight must not exceed 160 characters.";
     }
 
     const combinations = variants.map((item) =>

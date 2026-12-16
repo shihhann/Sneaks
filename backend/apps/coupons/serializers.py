@@ -1,4 +1,5 @@
 
+from django.db import IntegrityError
 from django.db.models.functions import Lower
 from rest_framework import serializers
 
@@ -105,10 +106,13 @@ class CouponSerializer(serializers.ModelSerializer):
             discount_type == Coupon.DiscountType.FIXED
             and maximum_discount is not None
         ):
-            raise serializers.ValidationError({
-                "maximum_discount_amount":
-                    "Maximum discount is only applicable to percentage coupons."
-            })
+            if "maximum_discount_amount" not in attrs and self.instance is not None:
+                attrs["maximum_discount_amount"] = None
+            else:
+                raise serializers.ValidationError({
+                    "maximum_discount_amount":
+                        "Maximum discount is only applicable to percentage coupons."
+                })
 
         if start_at and expires_at and expires_at <= start_at:
             raise serializers.ValidationError({
@@ -116,6 +120,22 @@ class CouponSerializer(serializers.ModelSerializer):
             })
 
         return attrs
+
+    def create(self, validated_data):
+        try:
+            return super().create(validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"code": "This coupon code already exists."}
+            ) from exc
+
+    def update(self, instance, validated_data):
+        try:
+            return super().update(instance, validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"code": "This coupon code already exists."}
+            ) from exc
 
 
 class CouponUsageSerializer(serializers.ModelSerializer):

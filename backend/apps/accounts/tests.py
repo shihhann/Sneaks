@@ -1154,7 +1154,7 @@ class EmailChangeVerificationTests(APITestCase):
     def test_email_change_request_and_verify_success_and_no_replay(self, mock_send):
         res_req = self.client.post(
             "/api/auth/change-email/request-otp/",
-            {"new_email": "newmail@example.com"},
+            {"new_email": "newmail@example.com", "current_password": "TestPassword123!"},
             format="json",
         )
         self.assertEqual(res_req.status_code, status.HTTP_200_OK)
@@ -1168,7 +1168,7 @@ class EmailChangeVerificationTests(APITestCase):
         # Invalid OTP rejected
         res_bad = self.client.post(
             "/api/auth/change-email/verify/",
-            {"new_email": "newmail@example.com", "otp": "000000"},
+            {"new_email": "newmail@example.com", "otp": "000000", "current_password": "TestPassword123!"},
             format="json",
         )
         self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
@@ -1178,7 +1178,7 @@ class EmailChangeVerificationTests(APITestCase):
         # Valid OTP updates email
         res_ok = self.client.post(
             "/api/auth/change-email/verify/",
-            {"new_email": "newmail@example.com", "otp": otp},
+            {"new_email": "newmail@example.com", "otp": otp, "current_password": "TestPassword123!"},
             format="json",
         )
         self.assertEqual(res_ok.status_code, status.HTTP_200_OK)
@@ -1189,7 +1189,7 @@ class EmailChangeVerificationTests(APITestCase):
         # Replay of same OTP rejected
         res_replay = self.client.post(
             "/api/auth/change-email/verify/",
-            {"new_email": "another@example.com", "otp": otp},
+            {"new_email": "another@example.com", "otp": otp, "current_password": "TestPassword123!"},
             format="json",
         )
         self.assertEqual(res_replay.status_code, status.HTTP_400_BAD_REQUEST)
@@ -1200,7 +1200,7 @@ class EmailChangeVerificationTests(APITestCase):
 
         res = self.client.post(
             "/api/auth/change-email/request-otp/",
-            {"new_email": "taken@example.com"},
+            {"new_email": "taken@example.com", "current_password": "TestPassword123!"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -1273,3 +1273,145 @@ class AdminCustomerStatusFilterTests(APITestCase):
 
         res_bad = self.client.get("/api/auth/admin/users/?status=unknown")
         self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class PhaseCAuthSecurityTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.user = User.objects.create_user(
+            username="phasecuser",
+            email="phasec@example.com",
+            password="Pass With Space 1!",
+            role=User.Role.CUSTOMER,
+        )
+        self.admin = User.objects.create_user(
+            username="phasecadmin",
+            email="phasecadmin@example.com",
+            password="AdminPassword123!",
+            role=User.Role.ADMIN,
+        )
+
+    def test_password_whitespace_preserved_in_registration_reset_and_login(self):
+        from django.contrib.auth.hashers import make_password
+        from django.utils import timezone
+        from .models import EmailOTP
+        from .serializers import ResetPasswordSerializer, UserRegistrationSerializer
+
+        EmailOTP.objects.create(
+            email="spacepass@example.com",
+            otp_hash=make_password("123456"),
+            expires_at=timezone.now() + timedelta(minutes=5),
+            is_verified=True,
+            verified_at=timezone.now(),
+        )
+
+        # Registration keeps leading/trailing spaces
+        reg_ser = UserRegistrationSerializer(
+            data={
+                "full_name": "Arun Kumar",
+                "username": "spacepassuser",
+                "email": "spacepass@example.com",
+                "password": "  SpacePass123!  ",
+                "confirm_password": "  SpacePass123!  ",
+            }
+        )
+        self.assertTrue(reg_ser.is_valid(), reg_ser.errors)
+        self.assertEqual(reg_ser.validated_data["password"], "  SpacePass123!  ")
+
+        # ResetPasswordSerializer keeps spaces
+        reset_ser = ResetPasswordSerializer(
+            data={
+                "uid": "MQ",
+                "token": "tok",
+                "new_password": "  NewSpace123!  ",
+                "confirm_password": "  NewSpace123!  ",
+            }
+        )
+        self.assertTrue(reset_ser.is_valid(), reset_ser.errors)
+        self.assertEqual(reset_ser.validated_data["new_password"], "  NewSpace123!  ")
+
+        # Login authenticates exact password with spaces
+        self.assertTrue(self.user.check_password("Pass With Space 1!"))
+
+    def test_email_change_requires_current_password_and_blacklists_refresh_tokens(self):
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+        from rest_framework_simplejwt.tokens import RefreshToken
+        from .services import request_email_otp
+
+        refresh = RefreshToken.for_user(self.user)
+        self.client.force_authenticate(user=self.user)
+
+        # Wrong password rejected on OTP request
+        res_bad_pw = self.client.post(
+            "/api/auth/change-email/request-otp/",
+            {"new_email": "newphasec@example.com", "current_password": "wrongpassword"},
+            format="json",
+        )
+        self.assertEqual(res_bad_pw.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Correct password succeeds
+        res_ok_req = self.client.post(
+            "/api/auth/change-email/request-otp/",
+            {"new_email": "newphasec@example.com", "current_password": "Pass With Space 1!"},
+            format="json",
+        )
+        self.assertEqual(res_ok_req.status_code, status.HTTP_200_OK)
+
+        # Generate deterministic OTP via service or check EmailOTP
+        from django.contrib.auth.hashers import make_password
+        from django.utils import timezone
+        from .models import EmailOTP
+
+        EmailOTP.objects.filter(email="newphasec@example.com").delete()
+        EmailOTP.objects.create(
+            email="newphasec@example.com",
+            otp_hash=make_password("654321"),
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
+
+        # Wrong password rejected on verify
+        res_bad_verify = self.client.post(
+            "/api/auth/change-email/verify/",
+            {
+                "new_email": "newphasec@example.com",
+                "otp": "654321",
+                "current_password": "wrongpassword",
+            },
+            format="json",
+        )
+        self.assertEqual(res_bad_verify.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Correct password succeeds and blacklists refresh token
+        res_verify = self.client.post(
+            "/api/auth/change-email/verify/",
+            {
+                "new_email": "newphasec@example.com",
+                "otp": "654321",
+                "current_password": "Pass With Space 1!",
+            },
+            format="json",
+        )
+        self.assertEqual(res_verify.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "newphasec@example.com")
+        outstanding = OutstandingToken.objects.get(jti=refresh["jti"])
+        self.assertTrue(BlacklistedToken.objects.filter(token=outstanding).exists())
+
+    def test_check_username_availability_and_admin_customer_validation(self):
+        res_taken = self.client.get("/api/auth/check-username/?username=PhaseCUser")
+        self.assertEqual(res_taken.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_taken.data["available"])
+
+        res_avail = self.client.get("/api/auth/check-username/?username=brandnewuser99")
+        self.assertEqual(res_avail.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_avail.data["available"])
+
+        self.client.force_authenticate(user=self.admin)
+        res_bad_admin_upd = self.client.patch(
+            f"/api/auth/admin/users/{self.user.id}/update/",
+            {"username": "1bad__name", "phone_number": "abc"},
+            format="json",
+        )
+        self.assertEqual(res_bad_admin_upd.status_code, status.HTTP_400_BAD_REQUEST)

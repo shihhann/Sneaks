@@ -553,11 +553,13 @@ function ProductReviewsSection({ productId }) {
                           htmlFor="edit-review-comment"
                           className="mb-1 block text-xs font-semibold text-[#686868]"
                         >
-                          Comment
+                          Comment *
                         </label>
                         <textarea
                           id="edit-review-comment"
                           rows={4}
+                          required
+                          maxLength={2000}
                           value={editComment}
                           onChange={(e) => setEditComment(e.target.value)}
                           disabled={updating}
@@ -639,11 +641,13 @@ function ProductReviewsSection({ productId }) {
                       htmlFor="new-review-comment"
                       className="mb-1 block text-xs font-semibold text-[#686868]"
                     >
-                      Comment
+                      Comment *
                     </label>
                     <textarea
                       id="new-review-comment"
                       rows={4}
+                      required
+                      maxLength={2000}
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
                       disabled={submitting}

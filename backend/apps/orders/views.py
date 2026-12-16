@@ -14,6 +14,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework.permissions import BasePermission
 
+from apps.accounts.permissions import IsCustomerRole
+
 
 from .models import Order
 from .invoice_pdf import generate_order_invoice_pdf
@@ -31,7 +33,7 @@ from .dashboard_service import get_admin_dashboard_data
 # Order Place view
 class PlaceOrderView(generics.GenericAPIView):
     serializer_class = PlaceOrderSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -76,7 +78,7 @@ class OrderPagination(PageNumberPagination):
 #customer order list
 class CustomerOrderListView(generics.ListAPIView):
     serializer_class = OrderSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
     pagination_class = OrderPagination
 
     def get_queryset(self):
@@ -104,7 +106,7 @@ class CustomerOrderListView(generics.ListAPIView):
 #customer order details view
 class CustomerOrderDetailView(generics.RetrieveAPIView):
     serializer_class = OrderSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def get_queryset(self):
         return (
@@ -116,7 +118,7 @@ class CustomerOrderDetailView(generics.RetrieveAPIView):
 #Cancel order view
 class CancelOrderView(generics.GenericAPIView):
     serializer_class = CancelOrderSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -250,7 +252,7 @@ class AdminOrderListView(generics.ListAPIView):
 
 
 class CustomerOrderInvoiceView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def get(self, request, pk):
         order = get_object_or_404(

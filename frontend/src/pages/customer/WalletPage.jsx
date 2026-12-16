@@ -212,6 +212,13 @@ function WalletPage() {
             </h2>
           </div>
 
+          {loading && transactions.length > 0 && (
+            <div className="flex items-center justify-center gap-2 border-b border-[#EAE4DC] bg-[#FFFAF3] py-3 text-xs text-[#686868]">
+              <LoaderCircle size={14} className="animate-spin text-[#F62440]" />
+              Loading page...
+            </div>
+          )}
+
           {loading && transactions.length === 0 ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-[#686868]">
               <LoaderCircle size={18} className="animate-spin text-[#F62440]" />

@@ -11,6 +11,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import IsCustomerRole
 from apps.orders.views import IsAdminRole
 
 from .models import ReturnRequest
@@ -39,7 +40,7 @@ class ReturnPagination(PageNumberPagination):
 
 
 class CustomerReturnListCreateView(generics.GenericAPIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
     pagination_class = ReturnPagination
 
     def get_serializer_class(self):
@@ -48,12 +49,18 @@ class CustomerReturnListCreateView(generics.GenericAPIView):
         return CustomerReturnRequestSerializer
 
     def get_queryset(self):
-        return (
+        queryset = (
             ReturnRequest.objects
             .filter(user=self.request.user)
             .select_related("order", "order_item")
-            .order_by("-created_at", "-id")
         )
+        order_id = self.request.query_params.get("order")
+        if order_id is not None and str(order_id).strip() != "":
+            text = str(order_id).strip()
+            if not text.isdigit() or int(text) <= 0:
+                raise DRFValidationError({"order": "Enter a valid order ID."})
+            queryset = queryset.filter(order_id=int(text))
+        return queryset.order_by("-created_at", "-id")
 
     def get(self, request, *args, **kwargs):
         queryset = self.get_queryset()
@@ -93,7 +100,7 @@ class CustomerReturnListCreateView(generics.GenericAPIView):
 
 class CustomerReturnDetailView(generics.RetrieveAPIView):
     serializer_class = CustomerReturnRequestSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def get_queryset(self):
         return (
@@ -104,7 +111,7 @@ class CustomerReturnDetailView(generics.RetrieveAPIView):
 
 
 class CustomerReturnCancelView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsCustomerRole]
 
     def post(self, request, pk):
         get_object_or_404(ReturnRequest, pk=pk, user=request.user)

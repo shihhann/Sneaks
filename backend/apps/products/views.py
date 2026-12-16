@@ -70,6 +70,16 @@ class ProductPagination(PageNumberPagination):
     max_page_size = 50
 
 
+def _parse_positive_int_query_param(raw_value, field_name):
+    text = str(raw_value).strip()
+    if not text.isdigit():
+        raise ValidationError({field_name: f"Enter a valid {field_name}."})
+    parsed = int(text)
+    if parsed <= 0:
+        raise ValidationError({field_name: f"Enter a valid {field_name}."})
+    return parsed
+
+
 class ProductListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsAdminRole]
     pagination_class = ProductPagination
@@ -113,7 +123,7 @@ class ProductListCreateView(APIView):
 
         if category_id:
             products = products.filter(
-                category_id=category_id,
+                category_id=_parse_positive_int_query_param(category_id, "category"),
             )
 
         # Brand filter
@@ -121,13 +131,15 @@ class ProductListCreateView(APIView):
 
         if brand_id:
             products = products.filter(
-                brand_id=brand_id,
+                brand_id=_parse_positive_int_query_param(brand_id, "brand"),
             )
 
         # Gender filter
         gender = request.query_params.get("gender")
 
         if gender:
+            if gender not in Product.Gender.values:
+                raise ValidationError({"gender": "Invalid gender filter."})
             products = products.filter(
                 gender=gender,
             )
@@ -668,18 +680,24 @@ class PublicProductListView(APIView):
         category_id = request.query_params.get("category")
 
         if category_id:
-            products = products.filter(category_id=category_id)
+            products = products.filter(
+                category_id=_parse_positive_int_query_param(category_id, "category")
+            )
 
         # Brand filter
         brand_id = request.query_params.get("brand")
 
         if brand_id:
-            products = products.filter(brand_id=brand_id)
+            products = products.filter(
+                brand_id=_parse_positive_int_query_param(brand_id, "brand")
+            )
 
         # Gender filter
         gender = request.query_params.get("gender")
 
         if gender:
+            if gender not in Product.Gender.values:
+                raise ValidationError({"gender": "Invalid gender filter."})
             products = products.filter(gender=gender)
 
         # Price filters
@@ -696,6 +714,16 @@ class PublicProductListView(APIView):
         except InvalidOperation:
             raise ValidationError({
                 "price": "Enter valid minimum and maximum prices."
+            })
+
+        if min_price is not None and not min_price.is_finite():
+            raise ValidationError({
+                "min_price": "Minimum price must be a finite number."
+            })
+
+        if max_price is not None and not max_price.is_finite():
+            raise ValidationError({
+                "max_price": "Maximum price must be a finite number."
             })
 
         if min_price is not None and min_price < 0:

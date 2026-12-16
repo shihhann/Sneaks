@@ -338,7 +338,31 @@ class ProductVariantSerializer(serializers.ModelSerializer):
                 "SKU cannot be empty."
             )
 
+        existing = ProductVariant.objects.filter(sku__iexact=value)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise serializers.ValidationError(
+                "A product variant with this SKU already exists."
+            )
+
         return value
+
+    def create(self, validated_data):
+        try:
+            return super().create(validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"sku": "A product variant with this SKU already exists."}
+            ) from exc
+
+    def update(self, instance, validated_data):
+        try:
+            return super().update(instance, validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"sku": "A product variant with this SKU already exists."}
+            ) from exc
 
     def validate_size(self, value):
         value = value.strip()
@@ -494,7 +518,7 @@ class ProductImageSerializer(serializers.ModelSerializer):
 
         except serializers.ValidationError:
             raise
-        except (UnidentifiedImageError, OSError):
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
             raise serializers.ValidationError(
                 "Invalid image file."
             )
